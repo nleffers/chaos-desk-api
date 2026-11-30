@@ -21,6 +21,16 @@ RSpec.describe Tenant do
       expect(Current.company).to be_nil
     end
 
+    it "doesn't serve results cached under the previous tenant" do
+      ActiveRecord::Base.cache do
+        described_class.switch!(acme.id)
+        expect(Company.count).to eq 1
+
+        described_class.switch!(nil)
+        expect(Company.count).to eq 0
+      end
+    end
+
     it "raises and leaves the tenant as it was when the company doesn't exist" do
       described_class.switch!(acme.id)
 

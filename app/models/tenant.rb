@@ -17,6 +17,8 @@ module Tenant
         # Connection first: companies is under RLS, so the find only sees the row once the
         # setting matches it.
         apply(connection, company_id)
+        # Results cached under the old tenant must not be served under the new one.
+        connection.clear_query_cache
         company = company_id.nil? ? nil : Company.find(company_id)
         Current.company_id = company&.id
         Current.company = company
@@ -24,6 +26,7 @@ module Tenant
         company
       rescue StandardError
         apply(connection, Current.company_id)
+        connection.clear_query_cache
         raise
       end
     end

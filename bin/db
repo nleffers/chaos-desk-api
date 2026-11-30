@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Runs a Rails command as chaosdesk_owner, the role that owns the tables. Use it for schema
+# work in development: bin/db db:migrate, db:rollback, db:prepare, db:reset.
+# Everything else (bin/rails server, console, jobs) connects as chaosdesk_app, under RLS.
+set -euo pipefail
+: "${OWNER_PASSWORD:?OWNER_PASSWORD must be set (see .env)}"
+# SKIP_TEST_DATABASE: in development Rails also runs these tasks on the test database, which
+# the spec suite builds as the superuser. Leave it to the suite.
+SKIP_TEST_DATABASE=1 DB_USERNAME=chaosdesk_owner DB_PASSWORD="$OWNER_PASSWORD" "$(dirname "$0")/rails" "$@"
+
+# A database Rails just created has no grants (they're per database), so reapply them.
+for arg in "$@"; do
+  case "$arg" in
+    db:create|db:reset|db:setup)
+      "$(dirname "$0")/db-bootstrap" chaos_desk_api_development
+      break
+      ;;
+  esac
+done

@@ -9,3 +9,9 @@ ALTER DEFAULT PRIVILEGES FOR ROLE chaosdesk_owner
 	GRANT USAGE ON SEQUENCES TO chaosdesk_app;
 
 ALTER DEFAULT PRIVILEGES FOR ROLE chaosdesk_owner REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+
+-- Tables and sequences that already exist (default privileges only cover future ones), e.g.
+-- after Rails recreates and loads a development database. Safe to rerun.
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO chaosdesk_admin;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO chaosdesk_app;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO chaosdesk_app;
