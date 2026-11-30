@@ -726,8 +726,7 @@ CREATE TABLE public.users (
     password_digest character varying NOT NULL,
     role character varying NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT users_role_valid CHECK (((role)::text = ANY ((ARRAY['admin'::character varying, 'agent'::character varying])::text[])))
+    updated_at timestamp(6) without time zone NOT NULL
 );
 
 

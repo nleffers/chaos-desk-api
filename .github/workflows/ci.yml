@@ -109,8 +109,11 @@ jobs:
 
       - name: Check db/structure.sql for drift
         run: |
+          # On an empty database, db:migrate loads structure.sql first and only runs newer
+          # migrations, which would compare the file with itself. Without the file, every
+          # migration runs from scratch, and the dump it writes is compared with the committed one.
+          rm db/structure.sql
           bin/rails db:migrate
-          bin/rails db:schema:dump
           if ! git diff --exit-code db/structure.sql; then
             echo "::error file=db/structure.sql::db/structure.sql is out of sync with migrations. Run 'bin/rails db:migrate' locally and commit the updated file."
             exit 1

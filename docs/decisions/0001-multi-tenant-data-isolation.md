@@ -53,7 +53,7 @@ Confirmed in api#12 and api#14:
 - Without pg_temp last, a temporary table named users could stand in for the real one inside the function: checked Nov 29, the app role got back IDs it had made up, in its own session. With pg_temp last it got the real row.
 - insert! under app scoping: Rails merges the default scope's attributes over the ones given, so insert! with another company's company_id quietly writes the tenant's instead and never reaches RLS. Specs that test RLS with insert! run inside Model.unscoped.
 - Specs reset Current: rspec-rails resets CurrentAttributes only in typed example groups, so rails_helper includes ActiveSupport::CurrentAttributes::TestHelper for every spec. Without it a tenant set in one example carried into the next.
-- users has a unique (company_id, id) index and a check that role is admin or agent; sessions references users by the composite (company_id, user_id), so a session's company is always its user's.
+- users has a unique (company_id, id) index; its role (admin or agent) is checked by the model's enum, not by a database constraint, because Postgres prints that constraint differently in a database loaded from structure.sql than in one built by migrations, so dumps from the two would keep rewriting each other (it also failed CI's old drift check, which loaded the file); sessions references users by the composite (company_id, user_id), so a session's company is always its user's.
 
 ## Consequences
 

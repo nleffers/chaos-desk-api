@@ -35,10 +35,10 @@ RSpec.describe User do
   it "accepts only the admin and agent roles" do
     Tenant.switch!(acme.id)
 
-    expect(acme.users.build(email_address: "x@acme.test", password: "pw", role: "owner")).not_to be_valid
-    # insert! skips validations, so the row reaches the database's check constraint.
-    expect { described_class.insert!({ company_id: acme.id, email_address: "x@acme.test", password_digest: "x", role: "owner" }) }
-      .to raise_error(ActiveRecord::StatementInvalid, /users_role_valid/)
+    user = acme.users.build(email_address: "x@acme.test", password: "pw", role: "owner")
+
+    expect(user).not_to be_valid
+    expect(user.errors[:role]).to be_present
   end
 
   it "refuses an insert into another company" do

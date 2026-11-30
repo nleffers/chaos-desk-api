@@ -15,7 +15,6 @@ class CreateUsers < ActiveRecord::Migration[8.1]
       t.index :email_address, unique: true
       # Target for composite foreign keys, e.g. sessions (company_id, user_id).
       t.index [ :company_id, :id ], unique: true
-      t.check_constraint "role IN ('admin', 'agent')", name: "users_role_valid"
     end
 
     reversible do |direction|
