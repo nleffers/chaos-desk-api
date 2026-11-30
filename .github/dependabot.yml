@@ -6,6 +6,12 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
+    # No major-version bumps for gems: those are done by hand, when there's a reason to.
+    # Minor and patch updates still come through.
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
     # Group minor/patch updates to reduce PR noise
     groups:
       rails-ecosystem:
