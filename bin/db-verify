@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Checks that a database built like production's gives each role the access record 0001 says
+# (its "Checked against a bootstrapped database" test). Run it against a database that was
+# bootstrapped (bin/db-bootstrap) and then loaded or migrated as chaosdesk_owner, never against
+# the test database, which the spec suite builds as the superuser.
+#
+# Connects as chaosdesk_app only, so it needs APP_PASSWORD and no superuser. It changes nothing
+# unless --write-check is given; then it creates a company and a user and rolls both back. Use
+# --write-check on throwaway databases (CI), not on a server's.
+#
+#   bin/db-verify <database> [--write-check]
+
+db="${1:?usage: bin/db-verify <database> [--write-check]}"
+write_check="${2:-}"
+
+PGHOST="${PGHOST:-localhost}"
+PGPORT="${PGPORT:-5432}"
+: "${APP_PASSWORD:?APP_PASSWORD must be set}"
+
+app_psql() {
+  PGPASSWORD="$APP_PASSWORD" psql -h "$PGHOST" -p "$PGPORT" -U chaosdesk_app -d "$db" -v ON_ERROR_STOP=1 -X -q "$@"
+}
+
+echo "==> Checking roles, ownership and privileges in '${db}'..."
+app_psql -f "$(dirname "$0")/../db/verify.sql"
+
+echo "==> Checking the app role can run the sign-in lookup..."
+app_psql -tA -c "SELECT count(*) FROM sign_in_lookup_by_email('nobody@db-verify.invalid')" >/dev/null
+
+if [ "$write_check" = "--write-check" ]; then
+  echo "==> Checking the app role can sign a company up and add a user under its tenant (rolled back)..."
+  app_psql <<-'SQL'
+	BEGIN;
+	SELECT set_config('app.company_id', sign_up_create_company('db-verify')::text, false) \gset
+	INSERT INTO users (company_id, email_address, password_digest, role, created_at, updated_at)
+	  VALUES (current_setting('app.company_id')::bigint, 'db-verify@db-verify.invalid', 'x', 'admin', now(), now());
+	DO $$
+	BEGIN
+	  IF (SELECT count(*) FROM companies) <> 1 OR (SELECT count(*) FROM users) <> 1 THEN
+	    RAISE EXCEPTION 'under its own tenant the app role should see exactly one company and one user';
+	  END IF;
+	END $$;
+	ROLLBACK;
+SQL
+elif [ -n "$write_check" ]; then
+  echo "Unknown option: ${write_check}" >&2
+  exit 2
+fi
+
+echo "==> All checks passed."
