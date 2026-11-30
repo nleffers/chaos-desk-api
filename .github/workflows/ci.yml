@@ -119,6 +119,18 @@ jobs:
             exit 1
           fi
 
+      # Record 0001's "checked against a bootstrapped database": the test database is built by the
+      # superuser without grants.sql, so the suite can't see ownership or grant mistakes. This builds
+      # a second database the way a fresh server would (bootstrap, then the schema loaded as the
+      # owner) and checks every role's access on it. schema:load, not migrate: on an empty database
+      # migrate loads the schema anyway, and in the test environment it would also rewrite
+      # structure.sql.
+      - name: Check roles and grants on a database built like production's
+        run: |
+          bin/db-bootstrap chaos_desk_api_verify
+          DATABASE_URL="postgres://chaosdesk_owner:${OWNER_PASSWORD}@localhost:5432/chaos_desk_api_verify" bin/rails db:schema:load
+          bin/db-verify chaos_desk_api_verify --write-check
+
       - name: Prepare database
         run: bin/rails db:test:prepare
 
