@@ -53,6 +53,12 @@ RSpec.configure do |config|
   # instead of true.
   config.use_transactional_fixtures = true
 
+  # Reset Current (and every other CurrentAttributes class) before and after each example, as
+  # Rails resets it between requests and jobs. rspec-rails only does this in typed groups
+  # (type: :model and so on), and most specs here have no type, so a tenant set in one example
+  # would otherwise carry into the next.
+  config.include ActiveSupport::CurrentAttributes::TestHelper
+
   # You can uncomment this line to turn off ActiveRecord support entirely.
   # config.use_active_record = false
 

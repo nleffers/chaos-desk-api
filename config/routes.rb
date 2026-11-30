@@ -1,4 +1,8 @@
 Rails.application.routes.draw do
+  # Sign in (POST), who am I (GET), sign out (DELETE). Record 0005.
+  resource :session, only: %i[ show create destroy ]
+  # Company sign-up.
+  resource :registration, only: :create
   # Define your application routes per the DSL in https://guides.rubyonrails.org/routing.html
 
   # Reveal health status on /up that returns 200 if the app boots with no exceptions, otherwise 500.

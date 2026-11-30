@@ -1,6 +1,6 @@
 # 0005: Authentication, and deferring tokens
 
-Status: accepted, Nov 26, 2026; updated Nov 27.
+Status: accepted, Nov 26, 2026; updated Nov 27 and Nov 29.
 
 ## Context
 
@@ -30,10 +30,10 @@ Status: accepted, Nov 26, 2026; updated Nov 27.
 - Sessions can be revoked: "log out everywhere," and the admin console can see and end a user's sessions. Outside the current session, sessions are reached only through a tenant-scoped user (Current.company.users.find(id).sessions), since the sessions table has no isolation of its own.
 - Outbound email in week one: Resend's free tier (3,000 a month, 100 a day). Password reset and invitations need real email from the foundation on, earlier than the inbound-email slice, and SPF and DKIM get set up in week one. Both sending subdomains, chaosdesk-mail. and staging-chaosdesk-mail., were accepted on the free plan and verified (US region, open and click tracking off). Cloudflare's own sending needs a paid Workers plan.
 - One company per agent in version 1, so Current.company_id follows directly from the user, with no company picker. An agent's email address is unique across the app: sign-in goes email, user, company. Agents in several companies would be an additive change later: a memberships table plus the switch helper from 0001.
-- Sessions expire, enforced on the server from timestamps on the session row: an inactivity timeout and an absolute maximum lifetime (proposed: two weeks idle, 30 days total). The generator's permanent cookie and never-expiring sessions are changed. last_seen_at is written at most once a minute, not on every request.
+- Sessions expire, enforced on the server from timestamps on the session row: an inactivity timeout and an absolute maximum lifetime (two weeks idle, 30 days total). The generator's permanent cookie and never-expiring sessions are changed. last_seen_at is written at most once a minute, not on every request.
 - Resetting a password ends every existing session for that user, since a reset often follows a compromised account. The reset email goes through deliver_later, so a known email returns as fast as an unknown one.
 - Sign-in and password reset return the same response whether or not the email exists. Timing matches too: on an unknown email, the flow still compares against a dummy password hash, so a miss takes as long as a real bcrypt check (what Rails' authenticate_by does, done by hand here since the flow is custom). Sign-up still reveals that an email is taken, because emails are unique across the app; that trade-off is accepted.
-- Sign-in happens before a tenant is set, so it gets a narrow way past RLS (0001). The sessions table is off RLS: it holds only user and company IDs and metadata, and the cookie's ID is the secret. It's on 0001's allowlist by name, since its company_id column would otherwise trip the schema scan. Users are found through a SECURITY DEFINER lookup function that takes an email, or a user ID read from a token's signature (password reset, invitations), and returns only the user ID and company ID. The concern then sets the tenant through 0001's helper and loads the full user under RLS, so the table holding password hashes stays protected. Only then does the full token check (find_by_token_for) run, since it compares the token's embedded data against the loaded user. The function gets the same hardening as the inbound-mail lookup.
+- Sign-in happens before a tenant is set, so it gets a narrow way past RLS (0001). The sessions table is off RLS: it holds only user and company IDs and metadata, and the cookie's ID is the secret. It's on 0001's allowlist by name, since its company_id column would otherwise trip the schema scan. Users are found through SECURITY DEFINER lookup functions, one taking an email and one a user ID read from a token's signature (password reset, invitations), each returning only the user ID and company ID. The concern then sets the tenant through 0001's helper and loads the full user under RLS, so the table holding password hashes stays protected. Only then does the full token check (find_by_token_for) run, since it compares the token's embedded data against the loaded user. The functions get the same hardening as the inbound-mail lookup.
 - Role checks (admin, agent) live in one small hand-written authorization concern, not spread across controllers, consistent with owning the auth code. Pundit is the natural step if permissions grow past two roles.
 - The session row stores company_id beside user_id. A session never changes company in version 1, so an ordinary request reads the tenant straight from the session, sets it, and loads the user under RLS, with no lookup call per request.
 - Inviting an agent creates a pending user right away. Accepting the invitation goes through the same token lookup as password reset, so no separate invitations table needs another way past RLS.
@@ -45,6 +45,19 @@ Status: accepted, Nov 26, 2026; updated Nov 27.
 - Trigger: the first non-browser client, which is Public API v1.
 - Tokens are added beside sessions, not instead of them, as another branch in the same concern. Browsers keep using cookie sessions.
 - The OAuth provider comes later still, on top of the same seam.
+
+## Settled while building
+
+Confirmed in api#14:
+
+- Endpoints, JSON only: POST /session signs in, GET /session returns the signed-in user and company, DELETE /session signs out, POST /registration signs a company up. Sign-in failures are one 401 with one message, for a wrong password and an unknown email alike; a taken email or invalid sign-up is a 422; past a rate limit, 429.
+- The cookie: `__Host-session` holds the signed session ID; Secure, HttpOnly, SameSite=Lax, path /, no Domain, expiring 30 days after sign-in, the session's absolute limit. Sign-out deletes it with the same attributes, since browsers ignore a `__Host-` cookie set without Secure, deletions included.
+- Expiry: two weeks idle and 30 days total, checked on the server against last_seen_at and created_at on the session row.
+- Rate limits: sign-in, 10 per 3 minutes per IP and 5 per 15 minutes per email; sign-up, 10 per 3 minutes per IP. Counted in Rails.cache (Solid Cache in production).
+- The dummy hash for unknown emails is User::DUMMY_PASSWORD_DIGEST, compared with bcrypt at the same cost as real passwords.
+- From the generator: api#11's Current was kept (the overwrite was declined) with session and user added. The password-reset controller, mailer and views, and the Action Cable connection, were removed; api#15 builds password reset as JSON, and Cable code comes when Cable is used.
+- Local development uses Chrome or Firefox. Safari doesn't store Secure cookies over plain http://localhost (MDN's cookie guide; WebKit bug 232088, still open on Nov 29), and `__Host-session` must be Secure. Running the API over local HTTPS was the alternative, not taken.
+- Not yet: the Origin check (CSRF) and CORS are api#10. Until then cookie-authenticated routes have no CSRF check; nothing is deployed.
 
 ## Consequences
 

@@ -1,7 +1,8 @@
 # The one way the tenant is ever set (record 0001, "How the tenant reaches the database").
 #
-# The tenant lives in two places: Current, for the app, and the app.company_id setting on
-# each database connection, which the RLS policies read. The checkout callback in
+# The tenant lives in three places: Current, for the app; ActsAsTenant.current_tenant, which
+# scopes queries on tenant models; and the app.company_id setting on each database connection,
+# which the RLS policies read. switch! sets all three, so nothing else links the layers. The checkout callback in
 # config/initializers/tenant_connection.rb copies Current onto each connection as it's
 # borrowed from the pool. switch! also updates the connection this thread already holds, so
 # a switch partway through a request reaches it too.
@@ -22,7 +23,7 @@ module Tenant
         company = company_id.nil? ? nil : Company.find(company_id)
         Current.company_id = company&.id
         Current.company = company
-        # api#12 adds: ActsAsTenant.current_tenant = company
+        ActsAsTenant.current_tenant = company
         company
       rescue StandardError
         apply(connection, Current.company_id)
