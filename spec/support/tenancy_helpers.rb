@@ -16,6 +16,16 @@ module TenancyHelpers
     end
   end
 
+  # Creates a user in company under that company's tenant (users is under RLS), then puts back
+  # whatever tenant was there before.
+  def create_user!(company:, email_address:, role: "admin", password: "correct horse battery")
+    previous = Current.company_id
+    Tenant.switch!(company.id)
+    company.users.create!(email_address: email_address, role: role, password: password)
+  ensure
+    Tenant.switch!(previous)
+  end
+
   # Current setting on a connection, as the policies see it ("" when no tenant).
   def tenant_setting(connection = ActiveRecord::Base.lease_connection)
     connection.select_value("SELECT current_setting('app.company_id', true)")
