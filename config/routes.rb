@@ -3,6 +3,8 @@ Rails.application.routes.draw do
   resource :session, only: %i[ show create destroy ]
   # Company sign-up.
   resource :registration, only: :create
+  # Password reset: ask for the email (POST), then set the new password with its token (PATCH).
+  resource :password, only: %i[ create update ]
   # The signed-in company's tickets.
   resources :tickets, only: :index
   # Define your application routes per the DSL in https://guides.rubyonrails.org/routing.html

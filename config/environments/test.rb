@@ -43,6 +43,14 @@ Rails.application.configure do
   # never rely on localhost: development is the only environment that allows it.
   config.x.allowed_origins = [ "https://chaosdesk-app.example.test" ]
 
+  # The sender, and where links in emails point (made up, like the origin above).
+  config.x.mail_from = "ChaosDesk <no-reply@chaosdesk-mail.example.test>"
+  config.x.app_url = "https://chaosdesk-app.example.test"
+
+  # RecipientRedirect isn't registered in test; its spec calls it directly with these.
+  config.x.mail_redirect_to = "staging-inbox@example.test"
+  config.x.mail_allowlist = [ "allowed@example.test", "@team.example.test" ]
+
   # Print deprecation notices to the stderr.
   config.active_support.deprecation = :stderr
 

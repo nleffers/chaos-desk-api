@@ -1,6 +1,6 @@
 # 0002: Deploying the API
 
-Status: accepted, Nov 26, 2026; updated Nov 27 and Nov 30.
+Status: accepted, Nov 26, 2026; updated Nov 27, Nov 30 and Dec 1.
 
 ## Context
 
@@ -29,7 +29,7 @@ Status: accepted, Nov 26, 2026; updated Nov 27 and Nov 30.
 - Proxy: Caddy. It sits in front of the app, gets and renews HTTPS certificates automatically, and the deploy script switches traffic by rewriting the Caddyfile and running caddy reload, so the zero-downtime swap stays hand-built. The admin API listens only on localhost inside Caddy's own container, reached through docker compose exec, so a compromised app container can't reroute traffic. Traefik (label-based discovery) adds hidden behavior; kamal-proxy would do the swap itself.
 - Registry: GitHub Container Registry. Where CI stores built images for the VMs to pull. Free for public images and uses the same authentication as Actions.
 - Both are cheap to swap later: a registry change touches one CI step and one pull command; a proxy change touches its config and the switch step.
-- Secrets: stored as GitHub environment secrets (staging and production separately). The deploy script writes them to two root-only env files on the VM; they're never baked into the image. .env.app holds DATABASE_URL (the app role's URL), ADMIN_DATABASE_URL (the admin role's URL), RAILS_MASTER_KEY, the Resend key, the Action Mailbox relay password and ALLOWED_ORIGINS (the browser origins allowed to call the API, record 0004; not a secret), and is read by the web and worker containers. .env.migrate holds DATABASE_URL, set to the owner role's URL, and ALLOWED_ORIGINS, and is read only by the one-off migrate container, which is how "only the migrate step uses the owner URL" is enforced. Simple, and every step can be explained.
+- Secrets: stored as GitHub environment secrets (staging and production separately). The deploy script writes them to two root-only env files on the VM; they're never baked into the image. .env.app holds DATABASE_URL (the app role's URL), ADMIN_DATABASE_URL (the admin role's URL), RAILS_MASTER_KEY, the Resend key, the Action Mailbox relay password, ALLOWED_ORIGINS (the browser origins allowed to call the API, record 0004), MAIL_FROM (the sender address) and APP_URL (where links in emails point), and is read by the web and worker containers. The last three aren't secrets; production config refuses to boot without them. Staging's also holds MAIL_REDIRECT_TO, and optionally MAIL_ALLOWLIST, for the interceptor that keeps staging from emailing real people (record 0004); production's holds MAIL_DELIVER_TO_ANYONE=true, which turns that interceptor off. .env.migrate holds DATABASE_URL, set to the owner role's URL, plus ALLOWED_ORIGINS, MAIL_FROM and APP_URL, and is read only by the one-off migrate container, which is how "only the migrate step uses the owner URL" is enforced. Simple, and every step can be explained.
 - Database layout: one Postgres database per environment, with Solid Cache, Solid Queue and Solid Cable in their own tables, instead of Rails 8's default of four production databases. Lighter on a 6 GB VM and one set of grants and default privileges. Solid Queue, Cache and Cable ship their tables as `db/*_schema.rb` files that db:migrate never loads, so they become regular migrations, and the libraries' connects_to settings are removed.
 
 ## How a deploy runs

@@ -1,6 +1,6 @@
 # 0001: Multi-tenant data isolation
 
-Status: accepted, Nov 26, 2026; updated Nov 27 and Nov 29.
+Status: accepted, Nov 26, 2026; updated Nov 27, Nov 29 and Dec 1.
 
 ## Context
 
@@ -56,6 +56,10 @@ Confirmed in api#12 and api#14:
 - The suite (api#13): the tests above live in spec/models/ and spec/tenancy/. The schema scan also requires every permissive policy to read app.company_id, since Postgres combines permissive policies with OR and one that doesn't would open the table, and it fails if an allowlisted table no longer needs to be there. The connection and error-path tests turn transactional tests off, because a pinned connection skips the checkout and checkin hooks they're testing.
 - Specs reset Current: rspec-rails resets CurrentAttributes only in typed example groups, so rails_helper includes ActiveSupport::CurrentAttributes::TestHelper for every spec. Without it a tenant set in one example carried into the next.
 - users has a unique (company_id, id) index; its role (admin or agent) is checked by the model's enum, not by a database constraint, because Postgres prints that constraint differently in a database loaded from structure.sql than in one built by migrations, so dumps from the two would keep rewriting each other (it also failed CI's old drift check, which loaded the file); sessions references users by the composite (company_id, user_id), so a session's company is always its user's.
+
+Confirmed in api#15:
+
+- Background jobs never carry acts_as_tenant's tenant. The gem hooks into every job: it saves the company current at enqueue and reloads it before the job runs, which RLS hides because the connection has no tenant yet (TenantNotFound), and even then it sets only its own tenant, not Current or the connection. `DropsCarriedTenant`, in `ApplicationJob` and in `MailDeliveryJob` (`ApplicationMailer`'s `delivery_job`), saves that tenant as nil. A job that works on one company's data takes `company_id` as an argument and runs inside `ApplicationJob#with_tenant`, which calls `Tenant.switch!` and clears it afterwards. Mailers take plain values, not records, since a record argument is reloaded before any tenant is set.
 
 ## Consequences
 
