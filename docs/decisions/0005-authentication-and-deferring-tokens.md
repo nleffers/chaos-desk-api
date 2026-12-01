@@ -1,6 +1,6 @@
 # 0005: Authentication, and deferring tokens
 
-Status: accepted, Nov 26, 2026; updated Nov 27, Nov 29 and Nov 30.
+Status: accepted, Nov 26, 2026; updated Nov 27, Nov 29, Nov 30 and Dec 1.
 
 ## Context
 
@@ -62,6 +62,12 @@ Confirmed in api#10:
 
 - CSRF protection and CORS are built; record 0004's "Settled while building" has the details. "An Origin check on every cookie-authenticated route" means every browser-facing route, sign-in and sign-up included, for the methods that change something (POST, PUT, PATCH, DELETE). GET and HEAD aren't checked and must never change anything.
 - Checked in Chrome on Nov 30, from the Vue dev server: `__Host-session` is stored and sent on `http://localhost` across the two ports. Firefox wasn't tried.
+
+Confirmed in api#15:
+
+- Password reset: `POST /password` with an email address answers 202 with the same message whether or not the address has an account, and queues the email only if it does. Rate limited at 10 per 3 minutes per IP and 5 per 15 minutes per email. No dummy hash runs on a miss, since a request compares no password; the email goes through deliver_later, so a hit costs only a lookup and an enqueue more.
+- `PATCH /password` takes the token and the new password in the body, not the URL, since request paths are logged and body parameters named token are filtered. The token is has_secure_password's reset token: 15 minutes, and it stops matching once the password changes. The user ID is read from the token's signature, then the by-ID lookup, `Tenant.switch!`, the user loaded under RLS, and the full check, in that order; Rails' `find_by_token_for` can't be used directly, because its lookup runs before the tenant is set. Success ends every session and answers 204 without signing in. A bad or expired token is one 422; a blank password is a 422 too, since has_secure_password silently ignores a blank password on update.
+- The emailed link is `APP_URL/reset-password#<token>`: after the `#`, so the browser never sends the token to the server hosting the page, and it never appears in a Referer header. The mail job doesn't log its arguments, which include the link (`MailDeliveryJob.log_arguments = false`).
 
 ## Consequences
 

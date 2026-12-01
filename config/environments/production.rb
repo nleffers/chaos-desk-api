@@ -83,6 +83,22 @@ Rails.application.configure do
   config.x.allowed_origins = ENV.fetch("ALLOWED_ORIGINS").split(",").map(&:strip).reject(&:empty?)
   raise "ALLOWED_ORIGINS is set but lists no origins" if config.x.allowed_origins.empty?
 
+  # Email goes out through Resend (config/initializers/resend.rb holds the API key). The sender and
+  # where links in emails point differ between staging and production, so they come from the
+  # server's env file too, and are required the same way, e.g.
+  # MAIL_FROM="ChaosDesk <no-reply@staging-chaosdesk-mail.nleffers.dev>"
+  # APP_URL=https://staging-chaosdesk-app.nleffers.dev
+  config.action_mailer.delivery_method = :resend
+  config.x.mail_from = ENV.fetch("MAIL_FROM")
+  config.x.app_url = ENV.fetch("APP_URL")
+
+  # Staging never emails real people: RecipientRedirect sends mail for anyone off the allowlist to
+  # MAIL_REDIRECT_TO instead. It's on unless MAIL_DELIVER_TO_ANYONE=true, which only production
+  # sets, so a setting forgotten on staging still leaves it protected (record 0004).
+  config.x.mail_redirect_to = ENV["MAIL_REDIRECT_TO"].presence
+  config.x.mail_allowlist = ENV.fetch("MAIL_ALLOWLIST", "").split(",").map { |entry| entry.strip.downcase }.reject(&:empty?)
+  config.action_mailer.interceptors = [ "RecipientRedirect" ] unless ENV["MAIL_DELIVER_TO_ANYONE"] == "true"
+
   # Enable DNS rebinding protection and other `Host` header attacks.
   # config.hosts = [
   #   "example.com",     # Allow requests from example.com

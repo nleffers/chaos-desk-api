@@ -1,6 +1,6 @@
 # 0004: Domains and origins
 
-Status: accepted, Nov 26, 2026; updated Nov 27 and Nov 30.
+Status: accepted, Nov 26, 2026; updated Nov 27, Nov 30 and Dec 1.
 
 ## Context
 
@@ -40,6 +40,12 @@ Confirmed in api#10:
 - The CSRF check is the Origin header; no token header. A POST, PUT, PATCH or DELETE whose Origin isn't on the allowlist gets a 403 before authentication runs, so a refused request never resumes a session. A missing Origin is refused too: browsers always send one on those methods, and page scripts can't set or remove it. `Origin: null` is never on the list. GET and HEAD aren't checked, as in Rails' own CSRF protection, so they must never change anything.
 - It covers every browser-facing route, the ones in ApplicationController, sign-in and sign-up included. That blocks login CSRF: a foreign page submitting a plain form to sign a browser into the attacker's account, since browsers store the cookie from a cross-site top-level form post whatever its SameSite value. Server-to-server routes (/up, /ready, Action Mailbox's ingress) don't inherit ApplicationController, so they're outside it.
 - No dedicated test endpoint. The cross-origin proof on staging is the Vue app's real sign-up and sign-in calls from staging-app (frontend#4); a foreign Origin is checked with curl.
+
+Confirmed in api#15:
+
+- Outbound mail goes through Resend with the `resend` gem's Action Mailer delivery method, as Resend's Rails guide shows, not its SMTP server. The sender (`MAIL_FROM`) and where links point (`APP_URL`) are required in production config. The API key (`RESEND_API_KEY`) is checked only when a mail is built, so processes that never send mail, like the migrate container, boot without it. Development writes mail to files in `tmp/mails` and never sends.
+- The staging interceptor is `RecipientRedirect`. Mail for anyone off the allowlist (`MAIL_ALLOWLIST`: addresses, or `@domain`) goes to one redirect address (`MAIL_REDIRECT_TO`) instead, with the original recipients in the subject and an `X-Original-To` header. With no redirect address, the mail isn't sent. It rewrites the recipients rather than only marking the message not to be sent, because `deliver!` ignores that mark. It's on unless `MAIL_DELIVER_TO_ANYONE=true`, which only production sets, so a setting forgotten on staging still leaves it protected.
+- DMARC: SPF and DKIM are on both sending subdomains. The root's DMARC is `p=none` with aggregate reports (`rua`) going to Cloudflare's DMARC Management, turned on Dec 1. Moving to quarantine, then reject, waits until those reports show mail passing SPF and DKIM.
 
 ## Proposed details
 
