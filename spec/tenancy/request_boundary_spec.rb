@@ -37,7 +37,8 @@ RSpec.describe "Tenant across requests", type: :request do
   end
 
   it "starts the next request with no tenant after one that raised mid-request" do
-    post "/session", params: { email_address: admin.email_address, password: "correct horse battery" }, as: :json
+    post "/session", params: { email_address: admin.email_address, password: "correct horse battery" }, as: :json,
+      headers: allowed_origin_headers
     expect(response).to have_http_status(:created)
 
     # Request A: signed in, so the tenant is set in all three places, then the action raises.

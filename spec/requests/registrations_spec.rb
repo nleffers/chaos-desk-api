@@ -6,7 +6,7 @@ RSpec.describe "Registrations", type: :request do
 
   def sign_up(company_name: "Initech", email_address: "pat@initech.test", password: "correct horse battery", ip: "203.0.113.7")
     post "/registration", params: { company_name: company_name, email_address: email_address, password: password },
-      as: :json, env: { "REMOTE_ADDR" => ip }
+      as: :json, headers: allowed_origin_headers, env: { "REMOTE_ADDR" => ip }
   end
 
   it "creates the company and its admin, and signs the admin in" do

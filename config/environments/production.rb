@@ -75,6 +75,14 @@ Rails.application.configure do
   # Only use :id for inspections in production.
   config.active_record.attributes_for_inspect = [ :id ]
 
+  # Browser origins allowed to call the API (see development.rb). Staging and production both run
+  # this file, so the list comes from the server's env file as comma-separated exact origins, e.g.
+  # ALLOWED_ORIGINS=https://staging-chaosdesk-app.nleffers.dev
+  # Required: every production-mode boot, the one-off migrate container included, fails here
+  # without it, instead of the app starting and refusing every browser call.
+  config.x.allowed_origins = ENV.fetch("ALLOWED_ORIGINS").split(",").map(&:strip).reject(&:empty?)
+  raise "ALLOWED_ORIGINS is set but lists no origins" if config.x.allowed_origins.empty?
+
   # Enable DNS rebinding protection and other `Host` header attacks.
   # config.hosts = [
   #   "example.com",     # Allow requests from example.com

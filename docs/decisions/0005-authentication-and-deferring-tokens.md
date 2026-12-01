@@ -1,6 +1,6 @@
 # 0005: Authentication, and deferring tokens
 
-Status: accepted, Nov 26, 2026; updated Nov 27 and Nov 29.
+Status: accepted, Nov 26, 2026; updated Nov 27, Nov 29 and Nov 30.
 
 ## Context
 
@@ -57,7 +57,11 @@ Confirmed in api#14:
 - The dummy hash for unknown emails is User::DUMMY_PASSWORD_DIGEST, compared with bcrypt at the same cost as real passwords.
 - From the generator: api#11's Current was kept (the overwrite was declined) with session and user added. The password-reset controller, mailer and views, and the Action Cable connection, were removed; api#15 builds password reset as JSON, and Cable code comes when Cable is used.
 - Local development uses Chrome or Firefox. Safari doesn't store Secure cookies over plain http://localhost (MDN's cookie guide; WebKit bug 232088, still open on Nov 29), and `__Host-session` must be Secure. Running the API over local HTTPS was the alternative, not taken.
-- Not yet: the Origin check (CSRF) and CORS are api#10. Until then cookie-authenticated routes have no CSRF check; nothing is deployed.
+
+Confirmed in api#10:
+
+- CSRF protection and CORS are built; record 0004's "Settled while building" has the details. "An Origin check on every cookie-authenticated route" means every browser-facing route, sign-in and sign-up included, for the methods that change something (POST, PUT, PATCH, DELETE). GET and HEAD aren't checked and must never change anything.
+- Checked in Chrome on Nov 30, from the Vue dev server: `__Host-session` is stored and sent on `http://localhost` across the two ports. Firefox wasn't tried.
 
 ## Consequences
 

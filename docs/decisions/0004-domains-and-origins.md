@@ -1,6 +1,6 @@
 # 0004: Domains and origins
 
-Status: accepted, Nov 26, 2026; updated Nov 27.
+Status: accepted, Nov 26, 2026; updated Nov 27 and Nov 30.
 
 ## Context
 
@@ -30,6 +30,16 @@ Status: accepted, Nov 26, 2026; updated Nov 27.
 - api. is DNS-only in Cloudflare, not proxied: traffic goes straight to the VM, Caddy sees real visitor IPs, and Rails' rate_limit works as written. Proxying later (hiding the VM's IP, DDoS protection) is a deliberate change: Caddy and Rails would then trust Cloudflare's IP ranges and read CF-Connecting-IP, or every user shares one rate limit.
 - Staging uses flat names, staging-app. and staging-api., each allowed only by the staging API. Nested names like app.staging. fall outside Cloudflare's free one-level certificate and complicate the CAA record; flat names avoid both.
 - Registrar and DNS: Cloudflare Registrar, bought Nov 27, with DNS in the same account as Email Routing and the frontend's Workers.
+
+## Settled while building
+
+Confirmed in api#10:
+
+- One allowlist, `config.x.allowed_origins`, read by both CORS and the CSRF check, so they can't drift apart. Exact origins, scheme included. Development allows only `http://localhost:5173`, the Vue dev server's fixed port, and is the only environment that allows it. Test uses a made-up HTTPS origin. Staging and production both run as Rails' production environment, so their lists come from `ALLOWED_ORIGINS` in the server's env files (record 0002), comma-separated. Production config refuses to boot if it's missing or empty.
+- CORS is rack-cors, first in the middleware stack, with credentials on. The only request header allowed beyond the CORS-safelisted ones is `Content-Type` (JSON bodies). Browsers may reuse a preflight answer for 7200 seconds.
+- The CSRF check is the Origin header; no token header. A POST, PUT, PATCH or DELETE whose Origin isn't on the allowlist gets a 403 before authentication runs, so a refused request never resumes a session. A missing Origin is refused too: browsers always send one on those methods, and page scripts can't set or remove it. `Origin: null` is never on the list. GET and HEAD aren't checked, as in Rails' own CSRF protection, so they must never change anything.
+- It covers every browser-facing route, the ones in ApplicationController, sign-in and sign-up included. That blocks login CSRF: a foreign page submitting a plain form to sign a browser into the attacker's account, since browsers store the cookie from a cross-site top-level form post whatever its SameSite value. Server-to-server routes (/up, /ready, Action Mailbox's ingress) don't inherit ApplicationController, so they're outside it.
+- No dedicated test endpoint. The cross-origin proof on staging is the Vue app's real sign-up and sign-in calls from staging-app (frontend#4); a foreign Origin is checked with curl.
 
 ## Proposed details
 
