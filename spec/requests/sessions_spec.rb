@@ -11,7 +11,8 @@ RSpec.describe "Sessions", type: :request do
   before { https! }
 
   def sign_in(email_address: "ann@acme.test", password: "correct horse battery", ip: "203.0.113.1")
-    post "/session", params: { email_address: email_address, password: password }, as: :json, env: { "REMOTE_ADDR" => ip }
+    post "/session", params: { email_address: email_address, password: password }, as: :json,
+      headers: allowed_origin_headers, env: { "REMOTE_ADDR" => ip }
   end
 
   def set_cookie_header
@@ -131,7 +132,7 @@ RSpec.describe "Sessions", type: :request do
       sign_in
       session_id = latest_session.id
 
-      delete "/session"
+      delete "/session", headers: allowed_origin_headers
 
       expect(response).to have_http_status(:no_content)
       expect(Session.exists?(session_id)).to be false

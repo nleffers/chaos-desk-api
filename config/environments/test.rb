@@ -39,6 +39,10 @@ Rails.application.configure do
   # Set host to be used by links generated in mailer templates.
   config.action_mailer.default_url_options = { host: "example.com" }
 
+  # Browser origins allowed to call the API (see development.rb). A made-up HTTPS origin, so specs
+  # never rely on localhost: development is the only environment that allows it.
+  config.x.allowed_origins = [ "https://chaosdesk-app.example.test" ]
+
   # Print deprecation notices to the stderr.
   config.active_support.deprecation = :stderr
 

@@ -38,6 +38,11 @@ Rails.application.configure do
   # Set localhost to be used by links generated in mailer templates.
   config.action_mailer.default_url_options = { host: "localhost", port: 3000 }
 
+  # Browser origins allowed to call the API: CORS and the Origin check both read this list
+  # (records 0004 and 0005). The Vue dev server's fixed port (frontend record 0002:
+  # server.port 5173 with strictPort). Exact origins: scheme, host and port, no trailing slash.
+  config.x.allowed_origins = [ "http://localhost:5173" ]
+
   # Print deprecation notices to the Rails logger.
   config.active_support.deprecation = :log
 
