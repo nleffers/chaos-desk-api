@@ -1,6 +1,6 @@
 # 0010: Metrics
 
-Status: accepted, Dec 2, 2026.
+Status: proposed, Dec 2, 2026. Not decided yet: Grafana Cloud was put forward during planning, not chosen. This record keeps the research until the choice is made (api#25 stays open).
 
 ## Context
 
@@ -17,7 +17,7 @@ Status: accepted, Dec 2, 2026.
 | Self-hosted Prometheus and Grafana on the VM | Rejected | Takes memory from the app on a 6 GB machine, and dies with the VM it's meant to watch |
 | Logs only, no metrics | Rejected | Logs say what happened to one request. They don't show a trend, like latency creeping up or a queue growing |
 
-## Decision
+## Proposed decision
 
 - **Grafana Cloud's free plan.** As of Dec 2, 2026 (grafana.com/pricing and its usage-limits page):
   - metrics: 10,000 active series a month, kept 14 days
