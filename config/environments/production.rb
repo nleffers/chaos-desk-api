@@ -22,6 +22,9 @@ Rails.application.configure do
   config.active_storage.service = :local
 
   # Assume all access to the app is happening through a SSL-terminating reverse proxy.
+  # Caddy handles HTTPS. This also marks every request as HTTPS before force_ssl (below) checks it,
+  # so force_ssl never redirects. The deploy script's readiness check relies on that: it calls
+  # /ready over plain HTTP on the Docker network, past Caddy, and needs a 200, not a 301 (api#8).
   config.assume_ssl = true
 
   # Force all access to the app over SSL, use Strict-Transport-Security, and use secure cookies.

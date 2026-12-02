@@ -146,6 +146,27 @@ jobs:
 
     runs-on: ubuntu-24.04-arm
 
+    # A fresh database for the migrate check below, built the way a new server's would be.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      PGPASSWORD: password
+      OWNER_PASSWORD: owner_password
+      APP_PASSWORD: app_password
+      ADMIN_PASSWORD: admin_password
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -166,3 +187,31 @@ jobs:
           context: .
           push: true
           tags: ghcr.io/nleffers/chaos-desk-api:${{ github.sha }}
+
+      - name: Install PostgreSQL 18 Client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common ca-certificates
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-18
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+
+      - name: Bootstrap database
+        run: bin/db-bootstrap chaos_desk_api_migrate_check
+
+      # Record 0002: the migrate container boots with only .env.migrate (the owner's URL,
+      # ALLOWED_ORIGINS, MAIL_FROM, APP_URL) plus SECRET_KEY_BASE_DUMMY=1, so the real
+      # SECRET_KEY_BASE, the Resend key and the admin URL stay out of it. This runs the pushed image
+      # that way against an empty database, as on a new server. The deploy script (api#8) must run
+      # the same command. Values here are CI-only.
+      - name: Check the migrate command boots with only .env.migrate
+        run: |
+          cat > .env.migrate <<EOF
+          DATABASE_URL=postgres://chaosdesk_owner:${OWNER_PASSWORD}@localhost:5432/chaos_desk_api_migrate_check
+          ALLOWED_ORIGINS=https://ci.example.test
+          MAIL_FROM=CI <ci@example.test>
+          APP_URL=https://ci.example.test
+          EOF
+          docker run --rm --network host --env-file .env.migrate -e SECRET_KEY_BASE_DUMMY=1 \
+            ghcr.io/nleffers/chaos-desk-api:${{ github.sha }} ./bin/rails db:migrate
