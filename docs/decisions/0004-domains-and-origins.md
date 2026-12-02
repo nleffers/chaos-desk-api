@@ -1,6 +1,6 @@
 # 0004: Domains and origins
 
-Status: accepted, Nov 26, 2026; updated Nov 27, Nov 30 and Dec 1.
+Status: accepted, Nov 26, 2026; updated Nov 27, Nov 30, Dec 1 and Dec 2.
 
 ## Context
 
@@ -47,6 +47,15 @@ Confirmed in api#15:
 - The staging interceptor is `RecipientRedirect`. Mail for anyone off the allowlist (`MAIL_ALLOWLIST`: addresses, or `@domain`) goes to one redirect address (`MAIL_REDIRECT_TO`) instead, with the original recipients in the subject and an `X-Original-To` header. With no redirect address, the mail isn't sent. It rewrites the recipients rather than only marking the message not to be sent, because `deliver!` ignores that mark. It's on unless `MAIL_DELIVER_TO_ANYONE=true`, which only production sets, so a setting forgotten on staging still leaves it protected.
 - DMARC: SPF and DKIM are on both sending subdomains. The root's DMARC is `p=none` with aggregate reports (`rua`) going to Cloudflare's DMARC Management, turned on Dec 1. Moving to quarantine, then reject, waits until those reports show mail passing SPF and DKIM.
 
+Confirmed in api#7 (Dec 2):
+
+- CAA records on nleffers.dev, one `0 issue` record per authority: `letsencrypt.org`, `pki.goog; cansignhttpexchanges=yes`, `ssl.com` and `sectigo.com`. A name with no CAA records of its own uses its parent's, so these cover every subdomain. CAs read them only when issuing, so existing certificates aren't affected.
+- Each Worker custom domain gets its own Advanced Certificate. staging-chaosdesk-app.'s comes from Google Trust Services, issued Dec 1. A note here on Dec 1 said it used the zone's Universal SSL wildcard instead; that was wrong. The wildcard (`*.nleffers.dev`, Let's Encrypt) serves the other proxied names.
+- Cloudflare adds CAA records of its own because Universal SSL is on, and they don't show in the dashboard. On Dec 2, `dig` showed `issue` and `issuewild` records for comodoca.com, `digicert.com; cansignhttpexchanges=yes`, letsencrypt.org, `pki.goog; cansignhttpexchanges=yes` and ssl.com, merged with the four above. Once any `issuewild` record exists, only those records govern wildcard names, so sectigo.com can't issue a wildcard. Cloudflare adds nothing for Advanced Certificates, and says its list can change, so the four are listed by hand.
+- Caddy issues the API's certificates (api. is DNS-only): Let's Encrypt, then ZeroSSL (CAA name sectigo.com) only if an email address is set in its config, per `DefaultIssuers` in Caddy v2.11.9. sectigo.com stays on the list so that setting an email later can't break renewals.
+- Anything new on nleffers.dev, such as the portfolio or a later project, falls under these records too. Before it gets its first certificate, check which CA its host uses and add an `issue` record if that CA isn't listed; otherwise the certificate is refused.
+- A missing entry fails slowly for a name that already has a certificate: it keeps working until renewal, then breaks about 60 days later. Inbound mail names need no certificate, since they carry only MX records.
+
 ## Proposed details
 
 To confirm while building:
@@ -55,7 +64,6 @@ To confirm while building:
 - Outbound mail: sent from your domain (staging: staging-mail.), never as the company's own address: for example `"Acme Support" <acme@mail.>`, with Reply-To set to the reply address. SPF and DKIM on the sending subdomain, DMARC on the root domain. DMARC starts at p=none (added Nov 27, with no reporting address yet; Cloudflare's DMARC Management can supply one), then moves to quarantine and reject once reports show mail passing SPF and DKIM; going straight to reject can silently drop your own mail during setup.
 - Staging never emails real customers: an Action Mailer interceptor in staging drops or redirects any recipient not on an allowlist. The protection lives in code you control and tests cover it, rather than in a provider feature; Resend's test addresses serve automated checks.
 - HSTS on app. and api.. The .dev ending is already preloaded for HTTPS at the browser level, so there's no root-domain preload decision to make.
-- A CAA record covering both certificate sources. Caddy issues the API's certificates (api. is DNS-only): Let's Encrypt by default, with ZeroSSL as its fallback, whose CAA name is sectigo.com, so list both. Cloudflare issues the Worker domains' certificates as Advanced Certificates, and its automatic CAA records cover only Universal SSL, so its authorities are listed by hand. The full set: letsencrypt.org, sectigo.com, pki.goog; cansignhttpexchanges=yes, and ssl.com. Observed Dec 1 (frontend#3): the first Worker custom domain, staging-chaosdesk-app., is served by the zone's Universal SSL wildcard (`*.nleffers.dev`, Let's Encrypt), not an Advanced Certificate. The full set still allows every authority Cloudflare uses, so it can't block a certificate; whether all four are needed is checked again when api#7 adds the record. A missing entry fails slowly: the current certificate works until renewal, then breaks about 60 days later. Inbound mail names need no certificate, since they carry only MX records.
 
 ## Consequences
 
