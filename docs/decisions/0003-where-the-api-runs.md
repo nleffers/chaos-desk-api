@@ -7,7 +7,7 @@ Status: accepted, Nov 26, 2026; updated Nov 27.
 - Budget is free tiers only; nothing that expires or needs paying later.
 - One server per environment has to fit Rails, the job workers, Postgres and Caddy.
 - Staging should match production's infrastructure.
-- AWS is the most common cloud in job postings, so the setup should map onto it (record on budget and cloud, still to draft).
+- AWS is the most common cloud in job postings, so the setup should map onto it (record 0009).
 
 ## Options considered
 
