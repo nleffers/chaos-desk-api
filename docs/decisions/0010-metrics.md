@@ -13,9 +13,9 @@ Status: proposed, Dec 2, 2026. Not decided yet: Grafana Cloud was put forward du
 
 | Option | Verdict | Why |
 |---|---|---|
-| Grafana Cloud, free plan | Chosen | Hosted off the VM, so it keeps working when the VM doesn't. No memory cost on the VM beyond a small agent. Grafana and Prometheus are widely used, so the skills carry over |
-| Self-hosted Prometheus and Grafana on the VM | Rejected | Takes memory from the app on a 6 GB machine, and dies with the VM it's meant to watch |
-| Logs only, no metrics | Rejected | Logs say what happened to one request. They don't show a trend, like latency creeping up or a queue growing |
+| Grafana Cloud, free plan | Proposed | Hosted off the VM, so it keeps working when the VM doesn't. No memory cost on the VM beyond a small agent. Grafana and Prometheus are widely used, so the skills carry over |
+| Self-hosted Prometheus and Grafana on the VM | Not proposed | Takes memory from the app on a 6 GB machine, and dies with the VM it's meant to watch |
+| Logs only, no metrics | Not proposed | Logs say what happened to one request. They don't show a trend, like latency creeping up or a queue growing |
 
 ## Proposed decision
 
