@@ -19,7 +19,7 @@ Status: accepted, Nov 26, 2026; updated Nov 27, Nov 30, Dec 1 and Dec 2.
 
 ## Decision
 
-- The domain is nleffers.dev (about $12 a year, the project's only cost): a personal domain rather than a product one, so ChaosDesk, every later project and a portfolio home page all live on its subdomains, and a resume carries one address. The .dev ending requires HTTPS in every browser, which costs nothing here.
+- The domain is nleffers.dev (about $12 a year, the project's only cost): a personal domain rather than a product one, so ChaosDesk and every later project live on its subdomains, and a resume carries one address. nleffers.dev itself will be a portfolio site, with a page per project at a path (nleffers.dev/chaosdesk, for example) linking out to the app on its own subdomain. The apps are never served under those paths (decided Dec 2): each keeps its own host, so the browser's origin boundary keeps projects apart. The .dev ending requires HTTPS in every browser, which costs nothing here.
 - Names are flat, one level, with a chaosdesk- prefix: chaosdesk-app., chaosdesk-api., chaosdesk-in., chaosdesk-mail. and later chaosdesk-portal.; staging adds staging- in front (staging-chaosdesk-app. and so on). Elsewhere in these records and the plan, app., api., in., mail., portal. and their staging- forms are shorthand for these names.
 - app. serves the Vue app, api. serves Rails; the React customer portal later adds portal..
 - Never serve the app from a host's default URL. On Cloudflare that means workers_dev = false, at least for the production Worker.
