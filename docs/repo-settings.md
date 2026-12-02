@@ -15,6 +15,22 @@ Settings → Rules → Rulesets. Active on the default branch, with no bypass li
 
 Every change to `main`, including small edits, goes through a pull request.
 
+### Environments (api#9, api#19; set 2026-12-02)
+
+Settings → Environments. A job only gets an environment's secrets and variables if it names that environment, and only after its rules pass.
+
+| | `staging` | `production` |
+|---|---|---|
+| Deployment branches | `main` only | `main` only |
+| Required reviewers | None | You, with "prevent self-review" off (on, it would block every deploy on a one-person project) |
+| Secrets | `SECRET_KEY_BASE`, `RESEND_API_KEY`, `MAIL_REDIRECT_TO` | `SECRET_KEY_BASE`, `RESEND_API_KEY` |
+| Variables | `ALLOWED_ORIGINS`, `MAIL_FROM`, `APP_URL` | `ALLOWED_ORIGINS`, `MAIL_FROM`, `APP_URL`, `MAIL_DELIVER_TO_ANYONE=true` |
+
+- Each environment has its own `SECRET_KEY_BASE`. `RAILS_MASTER_KEY` isn't stored here (record 0002).
+- `MAIL_REDIRECT_TO` is a secret, not a variable, because it's a personal address and this repo's logs are public.
+- Still to add when the servers exist: `OWNER_PASSWORD`, `APP_PASSWORD` and `ADMIN_PASSWORD` (record 0002), the deploy SSH key, the server's host and its `known_hosts` line.
+- No workflow job names either environment yet. The deploy jobs come with api#8 and api#19.
+
 ### Visibility
 
 - The repo is public on purpose, so it can be shown to recruiters and interviewers.
