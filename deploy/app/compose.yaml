@@ -1,0 +1,73 @@
+# The app on one server, staging or production: Caddy, two web slots and the job workers (record
+# 0002; api#8). deploy.sh copies this file to /srv/chaosdesk/app/ and runs it. Postgres is a
+# separate project (deploy/postgres/), so nothing here can recreate the database.
+#
+# Which image each service runs comes from /srv/chaosdesk/app/.env, which deploy.sh writes:
+# BLUE_TAG, GREEN_TAG and WORKER_TAG are commit SHAs. A slot that has never been deployed has no
+# tag; it's never started, so the placeholder is never pulled.
+name: chaosdesk-app
+
+# Both web slots are the same apart from their image.
+x-web: &web
+  restart: unless-stopped
+  # DATABASE_URL (the app role), ADMIN_DATABASE_URL, SECRET_KEY_BASE, RESEND_API_KEY and the plain
+  # settings. Written by deploy.sh; readable only by the deploy user (record 0002).
+  env_file: ../env/.env.app
+  # No published ports: only Caddy and the deploy script reach the app, over plain HTTP on the
+  # chaosdesk network. assume_ssl keeps Rails from redirecting that (production.rb).
+  networks:
+    - chaosdesk
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://localhost:3000/up"]
+    interval: 10s
+    timeout: 5s
+    retries: 3
+    start_period: 20s
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      # The folder, not the file: deploy.sh replaces the Caddyfile by writing a new file and moving
+      # it into place, and a single-file mount would keep showing the old one (record 0002).
+      - ./caddy:/etc/caddy
+      # Certificates and Caddy's ACME account. Kept across container rebuilds, so a recreated Caddy
+      # doesn't ask Let's Encrypt for new certificates.
+      - caddy-data:/data
+      - caddy-config:/config
+    # Caddy's admin API stays on its default, localhost:2019 inside this container. Nothing else
+    # can reach it; deploy.sh uses it through docker compose exec (record 0002).
+    networks:
+      - chaosdesk
+
+  web_blue:
+    <<: *web
+    image: ghcr.io/nleffers/chaos-desk-api:${BLUE_TAG:-never-deployed}
+
+  web_green:
+    <<: *web
+    image: ghcr.io/nleffers/chaos-desk-api:${GREEN_TAG:-never-deployed}
+
+  # Solid Queue's job workers and the recurring tasks (config/queue.yml, config/recurring.yml).
+  worker:
+    image: ghcr.io/nleffers/chaos-desk-api:${WORKER_TAG:-never-deployed}
+    command: ["./bin/jobs"]
+    restart: unless-stopped
+    env_file: ../env/.env.app
+    # On replacement, workers get SIGTERM and finish their current jobs within Solid Queue's
+    # shutdown timeout; this is the longest Docker waits before forcing it.
+    stop_grace_period: 30s
+    networks:
+      - chaosdesk
+
+volumes:
+  caddy-data:
+  caddy-config:
+
+networks:
+  chaosdesk:
+    external: true
