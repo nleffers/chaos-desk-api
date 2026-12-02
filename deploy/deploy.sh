@@ -178,7 +178,9 @@ clean_images() {
   keep_blue="$(state BLUE_TAG)"
   keep_green="$(state GREEN_TAG)"
   while read -r tag; do
-    [ -n "$tag" ] && [ "$tag" != "$keep_blue" ] && [ "$tag" != "$keep_green" ] || continue
+    if [ -z "$tag" ] || [ "$tag" = "$keep_blue" ] || [ "$tag" = "$keep_green" ]; then
+      continue
+    fi
     docker image rm "$IMAGE_REPO:$tag" >/dev/null 2>&1 && log "Removed image ${tag:0:7}"
   done < <(docker image ls "$IMAGE_REPO" --format '{{.Tag}}')
 }
