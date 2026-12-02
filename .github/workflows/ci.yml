@@ -52,6 +52,10 @@ jobs:
       - name: Run linter
         run: bin/rubocop
 
+      # The server scripts and the database bootstrap scripts are bash (api#6).
+      - name: Run ShellCheck
+        run: shellcheck deploy/*.sh bin/db-bootstrap bin/db-verify
+
   test:
     # Runner: Virtual machine environment
     runs-on: ubuntu-24.04

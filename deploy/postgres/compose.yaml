@@ -1,0 +1,33 @@
+# Postgres for one server, staging or production. It's a Compose project of its own (record 0002),
+# so no app deploy can recreate or restart the database. deploy/setup.sh copies this file to
+# /srv/chaosdesk/postgres/ and starts it (api#6).
+name: chaosdesk-postgres
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    shm_size: 128mb
+    # POSTGRES_PASSWORD for the postgres superuser. setup.sh makes it on the server, and it never
+    # leaves the server: roles and grants are applied over the container's local socket instead.
+    env_file: ../env/postgres.env
+    volumes:
+      # From 18 on, the image's volume is /var/lib/postgresql, not /var/lib/postgresql/data.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    # No published ports: only containers on the chaosdesk network can reach it, as postgres:5432
+    # (record 0003).
+    networks:
+      - chaosdesk
+
+volumes:
+  postgres-data:
+
+networks:
+  chaosdesk:
+    external: true
