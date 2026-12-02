@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Deploys one image of the API to this server (api#8; record 0002, "How a deploy runs"). CI runs it
-# as the deploy user, from the copy of deploy/ it has just made at /srv/chaosdesk/deploy/:
+# Deploys one image of the API to this server, blue/green, or rolls back to the previous one (api#8;
+# record 0002, "How a deploy runs"). CI runs it as the deploy user, from the copy of deploy/ it has
+# just made at /srv/chaosdesk/deploy/:
 #
-#   deploy.sh <commit-sha>  < inputs
+#   deploy.sh <commit-sha>  < inputs     deploy that commit's image
+#   deploy.sh --rollback                 put the previous deploy back (needs no inputs)
 #
 # The inputs come on stdin, one KEY=VALUE per line, from the GitHub environment's secrets and
 # variables. They never go on the command line, where other processes could see them.
@@ -12,6 +14,9 @@
 #             ACME_CA       another ACME server for Caddy, e.g. Let's Encrypt's staging endpoint for
 #                           rebuild drills (record 0003)
 #             TLS_INTERNAL  1 = Caddy uses its own local certificates, for testing off the internet
+#
+# Migrations are never rolled back: each release only adds to the schema, so the previous code
+# still works with it (record 0002).
 set -euo pipefail
 
 ROOT=/srv/chaosdesk
@@ -20,6 +25,12 @@ ENV_DIR="$ROOT/env"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 IMAGE_REPO=ghcr.io/nleffers/chaos-desk-api
 DATABASE=chaos_desk_api_production
+# Caddy's admin API, inside its container. Written as an address: "localhost" can resolve to ::1
+# there first, where nothing listens.
+CADDY_ADMIN=127.0.0.1:2019
+# How long the old slot keeps running after traffic has moved, so requests it already accepted
+# can finish before it's stopped.
+DRAIN_SECONDS=10
 
 log() { printf '==> %s\n' "$*"; }
 die() {
@@ -27,14 +38,169 @@ die() {
   exit 1
 }
 
-# --- Arguments and inputs -----------------------------------------------------------------------
+# --- Arguments ----------------------------------------------------------------------------------
 
-TAG="${1:-}"
-[[ "$TAG" =~ ^[0-9a-f]{40}$ ]] || die "usage: deploy.sh <full commit sha> < inputs"
-IMAGE="$IMAGE_REPO:$TAG"
-[ ! -t 0 ] || die "the inputs must come on stdin"
+MODE=deploy
+TAG=""
+case "${1:-}" in
+  --rollback) MODE=rollback ;;
+  *)
+    TAG="${1:-}"
+    [[ "$TAG" =~ ^[0-9a-f]{40}$ ]] || die "usage: deploy.sh <full commit sha> < inputs, or deploy.sh --rollback"
+    ;;
+esac
 [ -f "$HERE/app/compose.yaml" ] || die "run this from a copy of deploy/: app/compose.yaml isn't next to it"
 
+# --- One deploy at a time -----------------------------------------------------------------------
+# CI's concurrency group already queues deploys; this lock also covers one started by hand. The
+# kernel drops the lock when this process exits, so a crashed deploy can't leave it behind.
+
+exec 9>"$ROOT/deploy.lock"
+flock -w 900 9 || die "another deploy held the lock for 15 minutes"
+
+# --- State and helpers --------------------------------------------------------------------------
+# $APP/.env holds each slot's image tag, the workers' tag, which slot Caddy sends traffic to, and
+# Caddy's site settings. Compose reads it for the ${...} values in compose.yaml.
+
+touch "$APP/.env"
+state() { sed -n "s/^$1=//p" "$APP/.env"; }
+set_state() {
+  local tmp
+  tmp="$(mktemp "$APP/.env.XXXXXX")"
+  grep -v "^$1=" "$APP/.env" >"$tmp" || true
+  printf '%s=%s\n' "$1" "$2" >>"$tmp"
+  chmod 644 "$tmp"
+  mv "$tmp" "$APP/.env"
+}
+compose() { docker compose --project-directory "$APP" -f "$APP/compose.yaml" "$@"; }
+other_slot() { if [ "$1" = web_blue ]; then echo web_green; else echo web_blue; fi; }
+tag_key() { if [ "$1" = web_blue ]; then echo BLUE_TAG; else echo GREEN_TAG; fi; }
+
+# Starts a slot on the tag recorded for it, waits for its health check (/up: it booted), then
+# for /ready (it can query Postgres as its own role). /ready is asked over plain HTTP on the
+# chaosdesk network, by the slot's name, the way Caddy reaches it.
+start_slot() {
+  local slot="$1"
+  log "Starting $slot"
+  compose up -d --no-deps --wait --wait-timeout 120 "$slot" || return 1
+  log "Waiting for $slot to be ready"
+  for _ in $(seq 1 30); do
+    compose exec -T "$slot" curl -fsS -o /dev/null "http://$slot:3000/ready" && return 0
+    sleep 2
+  done
+  return 1
+}
+
+# Points Caddy at a slot. The new Caddyfile is written beside the old one and moved over it in
+# one step, so Caddy never reads half a file. The admin API then confirms where traffic goes.
+switch_to() {
+  local slot="$1" caddyfile="$APP/caddy/Caddyfile" live_config=""
+  log "Switching Caddy to $slot"
+  {
+    if [ -n "$(state ACME_CA)" ]; then
+      printf '{\n\tacme_ca %s\n}\n\n' "$(state ACME_CA)"
+    fi
+    printf '%s {\n' "$(state API_HOST)"
+    [ "$(state TLS_INTERNAL)" != 1 ] || printf '\ttls internal\n'
+    printf '\treverse_proxy %s:3000\n}\n' "$slot"
+  } >"$caddyfile.new"
+  chmod 644 "$caddyfile.new"
+  mv "$caddyfile.new" "$caddyfile"
+
+  if [ -n "$(compose ps -q --status running caddy)" ]; then
+    compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --address "$CADDY_ADMIN" || return 1
+  else
+    compose up -d --no-deps caddy || return 1
+  fi
+  for _ in $(seq 1 15); do
+    live_config="$(compose exec -T caddy wget -qO- "http://$CADDY_ADMIN/config/" 2>/dev/null)" && break
+    sleep 1
+  done
+  [[ "$live_config" == *"\"dial\":\"$slot:3000\""* ]] || return 1
+  set_state LIVE_SLOT "$slot"
+  log "Traffic goes to $slot"
+}
+
+# Compose replaces the worker container when its image changes: SIGTERM to the old one, which
+# finishes its current jobs, then the new one starts (record 0002, step 6).
+workers_to() {
+  log "Workers on ${1:0:7}"
+  set_state WORKER_TAG "$1"
+  compose up -d --no-deps worker
+}
+
+# Through Caddy and HTTPS, as a visitor would. On a server's first deploy, Caddy may still be
+# getting its certificate, so this allows a minute.
+smoke_test() {
+  local host insecure=()
+  host="$(state API_HOST)"
+  [ "$(state TLS_INTERNAL)" != 1 ] || insecure=(--insecure)
+  log "Smoke test: https://$host/ready"
+  for _ in $(seq 1 30); do
+    curl -fsS -o /dev/null --max-time 10 "${insecure[@]}" --resolve "$host:443:127.0.0.1" "https://$host/ready" && return 0
+    sleep 2
+  done
+  return 1
+}
+
+# request.remote_ip must be the visitor's address, not Caddy's: rate limits and session records
+# use it. Caddy passes the visitor's address in X-Forwarded-For, and Rails only believes that
+# header from a proxy on a private network. production.rb tags every log line with remote_ip, so
+# the smoke test's request is looked up in the new slot's log. (The "for <address>" at the end of
+# the same line is Rack's request.ip, a different calculation, so it isn't used.)
+remote_ip_check() {
+  local slot="$1" caddy_ip logged_ip
+  caddy_ip="$(docker inspect -f '{{with index .NetworkSettings.Networks "chaosdesk"}}{{.IPAddress}}{{end}}' "$(compose ps -q caddy)")"
+  logged_ip="$(compose logs --no-log-prefix --since 2m "$slot" 2>/dev/null |
+    sed -n 's/^\[[^]]*\] \[\([0-9a-fA-F.:]*\)\] Started GET "\/ready".*/\1/p' | tail -n 1)"
+  log "Rails' remote_ip for the smoke test: ${logged_ip:-not found}; Caddy is $caddy_ip"
+  [ -n "$logged_ip" ] && [ "$logged_ip" != "$caddy_ip" ]
+}
+
+# Puts a slot back: starts it on its recorded tag, waits until it's ready, moves traffic and the
+# workers back to it, and stops the slot that failed.
+rollback_to() {
+  local slot="$1" failed tag
+  failed="$(other_slot "$slot")"
+  tag="$(state "$(tag_key "$slot")")"
+  [ -n "$tag" ] || return 1
+  log "Rolling back to $slot (${tag:0:7})"
+  start_slot "$slot" || return 1
+  switch_to "$slot" || return 1
+  workers_to "$tag"
+  log "Stopping $failed"
+  compose stop "$failed"
+}
+
+# Removes this app's images except the live slot's and the other slot's, which a rollback needs.
+clean_images() {
+  local keep_blue keep_green tag
+  keep_blue="$(state BLUE_TAG)"
+  keep_green="$(state GREEN_TAG)"
+  while read -r tag; do
+    [ -n "$tag" ] && [ "$tag" != "$keep_blue" ] && [ "$tag" != "$keep_green" ] || continue
+    docker image rm "$IMAGE_REPO:$tag" >/dev/null 2>&1 && log "Removed image ${tag:0:7}"
+  done < <(docker image ls "$IMAGE_REPO" --format '{{.Tag}}')
+}
+
+install -m 644 "$HERE/app/compose.yaml" "$APP/compose.yaml"
+
+# --- Rollback by hand ---------------------------------------------------------------------------
+
+if [ "$MODE" = rollback ]; then
+  live="$(state LIVE_SLOT)"
+  [ -n "$live" ] || die "nothing has been deployed here yet"
+  previous="$(other_slot "$live")"
+  [ -n "$(state "$(tag_key "$previous")")" ] || die "there's no previous deploy to go back to"
+  rollback_to "$previous" || die "the rollback failed; check the slots by hand"
+  smoke_test || die "rolled back, but the smoke test failed"
+  log "Rolled back to $previous"
+  exit 0
+fi
+
+# --- Inputs -------------------------------------------------------------------------------------
+
+[ ! -t 0 ] || die "the inputs must come on stdin"
 required=(OWNER_PASSWORD APP_PASSWORD ADMIN_PASSWORD SECRET_KEY_BASE RESEND_API_KEY ALLOWED_ORIGINS MAIL_FROM APP_URL API_HOST)
 optional=(MAIL_REDIRECT_TO MAIL_ALLOWLIST MAIL_DELIVER_TO_ANYONE ACME_CA TLS_INTERNAL)
 declare -A input=()
@@ -57,12 +223,7 @@ for key in OWNER_PASSWORD APP_PASSWORD ADMIN_PASSWORD; do
   [[ "${input[$key]}" =~ ^[A-Za-z0-9]+$ ]] || die "$key must be letters and digits only"
 done
 
-# --- One deploy at a time -----------------------------------------------------------------------
-# CI's concurrency group already queues deploys; this lock also covers a deploy started by hand.
-# The kernel drops the lock when this process exits, so a crashed deploy can't leave it behind.
-
-exec 9>"$ROOT/deploy.lock"
-flock -w 900 9 || die "another deploy held the lock for 15 minutes"
+IMAGE="$IMAGE_REPO:$TAG"
 log "Deploying $IMAGE"
 
 # --- Env files (record 0002; api#9) -------------------------------------------------------------
@@ -92,13 +253,21 @@ mv "$ENV_DIR/.env.app.new" "$ENV_DIR/.env.app"
   plain_settings
 } >"$ENV_DIR/.env.migrate.new"
 mv "$ENV_DIR/.env.migrate.new" "$ENV_DIR/.env.migrate"
+umask 022
+
+# Caddy's site settings, for this deploy and any later rollback.
+set_state API_HOST "${input[API_HOST]}"
+set_state TLS_INTERNAL "${input[TLS_INTERNAL]:-}"
+set_state ACME_CA "${input[ACME_CA]:-}"
 
 # --- The image ----------------------------------------------------------------------------------
 
-log "Pulling the image"
-docker pull -q "$IMAGE" >/dev/null
+if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  log "Pulling the image"
+  docker pull -q "$IMAGE" >/dev/null
+fi
 
-# --- Roles, the database and grants (D2) --------------------------------------------------------
+# --- Roles, the database and grants -------------------------------------------------------------
 # bin/db-bootstrap from the new image: the same script development and CI use. It creates what's
 # missing and re-applies the role passwords from GitHub, so changing a password is "change the
 # secret, deploy". It connects as the postgres superuser, whose password stays on this server.
@@ -108,121 +277,71 @@ superuser_password="$(sed -n 's/^POSTGRES_PASSWORD=//p' "$ENV_DIR/postgres.env")
 [ -n "$superuser_password" ] || die "no POSTGRES_PASSWORD in $ENV_DIR/postgres.env; run setup.sh"
 bootstrap_env="$ENV_DIR/.bootstrap.env"
 trap 'rm -f "$bootstrap_env"' EXIT
-{
-  printf 'PGHOST=postgres\nPGPASSWORD=%s\n' "$superuser_password"
-  printf 'OWNER_PASSWORD=%s\nAPP_PASSWORD=%s\nADMIN_PASSWORD=%s\n' \
-    "${input[OWNER_PASSWORD]}" "${input[APP_PASSWORD]}" "${input[ADMIN_PASSWORD]}"
-} >"$bootstrap_env"
+(
+  # Inside the subshell, so the file is created with this umask (mode 600).
+  umask 077
+  {
+    printf 'PGHOST=postgres\nPGPASSWORD=%s\n' "$superuser_password"
+    printf 'OWNER_PASSWORD=%s\nAPP_PASSWORD=%s\nADMIN_PASSWORD=%s\n' \
+      "${input[OWNER_PASSWORD]}" "${input[APP_PASSWORD]}" "${input[ADMIN_PASSWORD]}"
+  } >"$bootstrap_env"
+)
 docker run --rm --network chaosdesk --env-file "$bootstrap_env" "$IMAGE" bin/db-bootstrap "$DATABASE"
 rm -f "$bootstrap_env"
 
 # --- Migrations ---------------------------------------------------------------------------------
 # The same command CI's migrate check runs (api#8): only .env.migrate, and a throwaway
-# SECRET_KEY_BASE. Migrations only add (record 0002), so the running code keeps working.
+# SECRET_KEY_BASE.
 
 log "Migrating"
 docker run --rm --network chaosdesk --env-file "$ENV_DIR/.env.migrate" -e SECRET_KEY_BASE_DUMMY=1 \
   "$IMAGE" ./bin/rails db:migrate
 
-# --- Slots --------------------------------------------------------------------------------------
-# $APP/.env holds each slot's image tag and which slot Caddy sends traffic to. Compose reads it
-# for the ${...} values in compose.yaml.
-
-install -m 644 "$HERE/app/compose.yaml" "$APP/compose.yaml"
-touch "$APP/.env"
-state() { sed -n "s/^$1=//p" "$APP/.env"; }
-set_state() {
-  local tmp
-  tmp="$(mktemp "$APP/.env.XXXXXX")"
-  grep -v "^$1=" "$APP/.env" >"$tmp" || true
-  printf '%s=%s\n' "$1" "$2" >>"$tmp"
-  chmod 644 "$tmp"
-  mv "$tmp" "$APP/.env"
-}
-compose() { docker compose --project-directory "$APP" -f "$APP/compose.yaml" "$@"; }
+# --- Blue/green ---------------------------------------------------------------------------------
+# The new image goes to the slot that isn't live. The live one keeps serving until the new one
+# has passed the smoke test, so a rollback is only a switch back.
 
 live="$(state LIVE_SLOT)"
-if [ "$live" = web_blue ]; then target=web_green; else target=web_blue; fi
-case "$target" in
-  web_blue) set_state BLUE_TAG "$TAG" ;;
-  web_green) set_state GREEN_TAG "$TAG" ;;
-esac
+target="$(other_slot "${live:-web_green}")"
+target_key="$(tag_key "$target")"
+previous_target_tag="$(state "$target_key")"
+previous_workers="$(state WORKER_TAG)"
+set_state "$target_key" "$TAG"
+# On failure, the idle slot goes back to its previous image, so a later --rollback never "rolls
+# back" to the one that just failed.
+forget_failed_tag() { set_state "$target_key" "$previous_target_tag"; }
 
-log "Starting $target"
-# --wait: until its health check (/up) passes, so the app has booted.
-compose up -d --no-deps --wait --wait-timeout 120 "$target"
-
-# /ready also runs a query, so the app can reach Postgres as its own role. Asked over plain HTTP
-# on the chaosdesk network, by the slot's name, the way Caddy will reach it.
-log "Waiting for $target to be ready"
-ready=""
-for _ in $(seq 1 30); do
-  if compose exec -T "$target" curl -fsS -o /dev/null "http://$target:3000/ready"; then
-    ready=1
-    break
-  fi
-  sleep 2
-done
-[ -n "$ready" ] || die "$target never answered /ready with 200; traffic wasn't switched"
-
-# --- Switch Caddy -------------------------------------------------------------------------------
-# A new Caddyfile is written beside the old one, then moved over it in one step, so Caddy never
-# sees half a file. The admin API then confirms where traffic really goes.
-
-log "Switching Caddy to $target"
-caddyfile="$APP/caddy/Caddyfile"
-{
-  if [ -n "${input[ACME_CA]:-}" ]; then
-    printf '{\n\tacme_ca %s\n}\n\n' "${input[ACME_CA]}"
-  fi
-  printf '%s {\n' "${input[API_HOST]}"
-  [ "${input[TLS_INTERNAL]:-}" != 1 ] || printf '\ttls internal\n'
-  printf '\treverse_proxy %s:3000\n}\n' "$target"
-} >"$caddyfile.new"
-chmod 644 "$caddyfile.new"
-mv "$caddyfile.new" "$caddyfile"
-
-# The admin API listens on 127.0.0.1:2019 inside Caddy's container. The address is written out:
-# "localhost" can resolve to ::1 first there, where nothing listens.
-admin=127.0.0.1:2019
-if [ -n "$(compose ps -q --status running caddy)" ]; then
-  compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --address "$admin"
-else
-  compose up -d --no-deps caddy
+if ! start_slot "$target"; then
+  compose stop "$target" >/dev/null 2>&1 || true
+  forget_failed_tag
+  die "$target didn't become ready; traffic wasn't switched, and ${live:-nothing} is still live"
 fi
-live_config=""
-for _ in $(seq 1 15); do
-  live_config="$(compose exec -T caddy wget -qO- "http://$admin/config/" 2>/dev/null)" && break
-  sleep 1
-done
-[[ "$live_config" == *"\"dial\":\"$target:3000\""* ]] || die "Caddy's live config doesn't send traffic to $target"
-set_state LIVE_SLOT "$target"
-log "Traffic goes to $target"
 
-# --- Workers ------------------------------------------------------------------------------------
-# Compose replaces the worker container when its image changes: SIGTERM to the old one, which
-# finishes its current jobs, then the new one starts (record 0002, step 6).
+if ! switch_to "$target"; then
+  [ -z "$live" ] || switch_to "$live" || true
+  forget_failed_tag
+  die "Caddy didn't switch to $target; traffic is back on ${live:-nothing}"
+fi
 
-log "Replacing the workers"
-set_state WORKER_TAG "$TAG"
-compose up -d --no-deps worker
+workers_to "$TAG"
 
-# --- Smoke test ---------------------------------------------------------------------------------
-# Through Caddy and HTTPS, as a visitor would. On a server's first deploy, Caddy may still be
-# getting its certificate, so this allows a minute.
-
-log "Smoke test: https://${input[API_HOST]}/ready"
-insecure=()
-[ "${input[TLS_INTERNAL]:-}" != 1 ] || insecure=(--insecure)
-smoke=""
-for _ in $(seq 1 30); do
-  if curl -fsS -o /dev/null --max-time 10 "${insecure[@]}" \
-    --resolve "${input[API_HOST]}:443:127.0.0.1" "https://${input[API_HOST]}/ready"; then
-    smoke=1
-    break
+if ! smoke_test || ! remote_ip_check "$target"; then
+  if [ -n "$live" ] && rollback_to "$live" && smoke_test; then
+    forget_failed_tag
+    die "the new deploy failed its checks, so it was rolled back to $live (${previous_workers:0:7})"
   fi
-  sleep 2
-done
-[ -n "$smoke" ] || die "the smoke test failed: https://${input[API_HOST]}/ready didn't answer 200"
+  die "the new deploy failed its checks, and there was nothing working to roll back to"
+fi
 
-log "Deployed $TAG to $target"
+# --- The old slot -------------------------------------------------------------------------------
+# Stopped, not removed, so a rollback can start it again quickly. restart: unless-stopped keeps
+# it stopped after a reboot.
+
+if [ -n "$live" ]; then
+  log "Draining $live for ${DRAIN_SECONDS}s, then stopping it"
+  sleep "$DRAIN_SECONDS"
+  compose stop "$live"
+fi
+
+clean_images
+log "Deployed ${TAG:0:7} to $target"
