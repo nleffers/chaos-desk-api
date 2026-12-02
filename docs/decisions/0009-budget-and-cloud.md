@@ -29,14 +29,16 @@ Status: accepted, Dec 2, 2026.
 | Backups | Cloudflare R2's free tier (planned, record 0003) | Free, within its limits |
 | Metrics | Grafana Cloud, free plan (record 0010) | Free |
 
-**How it maps onto AWS.** Each piece has a direct AWS equivalent, so a move to AWS is a redeploy, not a redesign (record 0003). The AWS names are given for orientation; they weren't checked against AWS's documentation when this was written.
+**How it maps onto AWS.** The goal is that moving to AWS is a redeploy, not a redesign (record 0003). Most pieces map across one for one. Some would need redesigning to get there: secrets and server access work differently on AWS, and two pieces have a managed option that would change the design (RDS for Postgres, a load balancer for Caddy). The AWS names are given for orientation; they weren't checked against AWS's documentation when this was written.
 
 | Here | On AWS |
 |---|---|
 | Oracle A1 VM running Docker | EC2 |
 | Postgres in a container on the VM | RDS (managed Postgres), or Postgres on EC2 as here |
 | Cloudflare R2 backups | S3 |
-| GitHub environment secrets; the deploy user's SSH key | IAM roles and Secrets Manager |
+| CI's access to the servers (an SSH key in GitHub's secrets) | CI signs in to AWS with a short-lived IAM role (GitHub's OIDC login) instead of a stored key |
+| The app's secrets (GitHub environment secrets, written to env files) | Secrets Manager |
+| SSH to the server | Systems Manager Session Manager, or SSH as here |
 | Cloudflare DNS | Route 53 |
 | Resend | SES |
 | GHCR | ECR |

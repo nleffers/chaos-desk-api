@@ -8,14 +8,13 @@ Status: accepted, Dec 2, 2026.
 - **They're built with different toolchains:** Ruby, Bundler and RSpec on one side; Node, npm and Vitest on the other.
 - **They're deployed to different places:** a VM running Docker (records 0002 and 0003) for the API, and a Cloudflare Worker (frontend record 0003) for the Vue app.
 - **Each has its own CI, its own deploy jobs and its own GitHub environments** with their own secrets.
-- **Both are public portfolio pieces,** read by people who may only care about one side.
 
 ## Options considered
 
 | Option | Verdict | Why |
 |---|---|---|
-| Two repos: `chaos-desk-api` and `chaos-desk-frontend` | Chosen | Each repo has one toolchain, one CI and one deploy target. Each one's history, issues, settings and secrets are only about itself. Each reads as a complete project on its own |
-| One repo with two folders (a monorepo) | Rejected | One commit could change both sides at once. But CI and deploys would need path filters to avoid building and deploying both on every change, and environments, secrets and rulesets would be shared. The two apps deploy separately anyway, so a single commit doesn't make them switch together (record 0006) |
+| Two repos: `chaos-desk-api` and `chaos-desk-frontend` | Chosen | A familiar setup. This project's learning is in production work, not in new stacks or repo layouts, so the parts that aren't the point stay familiar. And two repos means two deploy processes to learn, one per app, which is the point |
+| One repo with two folders (a monorepo) | Rejected | Less familiar, and one commit could change both sides at once. That's its main advantage, but the two apps deploy separately anyway, so a single commit doesn't make them switch together (record 0006). It would also need path filters, so a change to one app doesn't build and deploy both |
 
 ## Decision
 
@@ -31,7 +30,7 @@ Status: accepted, Dec 2, 2026.
 - **Better:**
   - Each repo's CI only builds what changed.
   - Secrets and deploy permissions are separate per app.
-  - Each repo makes sense on its own.
+  - Each app's deploy process is learned and run on its own.
 - **Worse:**
   - **A change that spans both repos is two PRs, merged in order:** the API first, so it's live before the frontend that uses it (record 0006).
   - Cross-repo records live in one repo, so the other repo links out.
