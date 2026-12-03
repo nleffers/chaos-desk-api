@@ -46,5 +46,8 @@ module ChaosDeskApi
     # Active Storage holds only inbound raw emails (api#51), which nothing serves over HTTP, so its
     # file-serving routes stay off.
     config.active_storage.draw_routes = false
+    # Nor does the app make image variants. Rails' default processor needs the image_processing gem,
+    # which the app doesn't have, and every production boot logged a warning about it (api#52).
+    config.active_storage.variant_processor = :disabled
   end
 end

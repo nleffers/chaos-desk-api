@@ -10,13 +10,18 @@ name: chaosdesk-app
 # Both web slots are the same apart from their image.
 x-web: &web
   restart: unless-stopped
-  # DATABASE_URL (the app role), ADMIN_DATABASE_URL, SECRET_KEY_BASE, RESEND_API_KEY and the plain
-  # settings. Written by deploy.sh; readable only by the deploy user (record 0002).
+  # DATABASE_URL (the app role), ADMIN_DATABASE_URL, SECRET_KEY_BASE, RESEND_API_KEY,
+  # RAILS_INBOUND_EMAIL_PASSWORD and the plain settings. Written by deploy.sh; readable only by the
+  # deploy user (record 0002).
   env_file: ../env/.env.app
   # No published ports: only Caddy and the deploy script reach the app, over plain HTTP on the
   # chaosdesk network. assume_ssl keeps Rails from redirecting that (production.rb).
   networks:
     - chaosdesk
+  volumes:
+    # Active Storage's files: today, inbound raw emails (api#52). Shared with the other slot and the
+    # worker, which reads what a web slot stored, and kept across deploys.
+    - storage:/rails/storage
   healthcheck:
     test: ["CMD", "curl", "-fsS", "http://localhost:3000/up"]
     interval: 10s
@@ -63,10 +68,18 @@ services:
     stop_grace_period: 30s
     networks:
       - chaosdesk
+    volumes:
+      # The same files as the web slots: the routing job reads the raw email a web slot stored.
+      - storage:/rails/storage
 
 volumes:
   caddy-data:
   caddy-config:
+  # Active Storage's files (api#52, Week 2 decision E). A new, empty volume starts with the image's
+  # /rails/storage, owned by the app user (uid 1000). Only `docker compose down -v` would remove it,
+  # and no script runs that. Not backed up: raw emails are deleted after 30 days, and the tickets
+  # made from them are in Postgres.
+  storage:
 
 networks:
   chaosdesk:

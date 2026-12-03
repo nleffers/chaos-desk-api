@@ -9,6 +9,7 @@
 # The inputs come on stdin, one KEY=VALUE per line, from the GitHub environment's secrets and
 # variables. They never go on the command line, where other processes could see them.
 #   Required: OWNER_PASSWORD APP_PASSWORD ADMIN_PASSWORD SECRET_KEY_BASE RESEND_API_KEY
+#             RAILS_INBOUND_EMAIL_PASSWORD (Action Mailbox's relay ingress; api#52)
 #             ALLOWED_ORIGINS MAIL_FROM APP_URL API_HOST
 #   Optional: MAIL_REDIRECT_TO MAIL_ALLOWLIST MAIL_DELIVER_TO_ANYONE
 #             ACME_CA       another ACME server for Caddy, e.g. Let's Encrypt's staging endpoint for
@@ -203,7 +204,8 @@ fi
 # --- Inputs -------------------------------------------------------------------------------------
 
 [ ! -t 0 ] || die "the inputs must come on stdin"
-required=(OWNER_PASSWORD APP_PASSWORD ADMIN_PASSWORD SECRET_KEY_BASE RESEND_API_KEY ALLOWED_ORIGINS MAIL_FROM APP_URL API_HOST)
+required=(OWNER_PASSWORD APP_PASSWORD ADMIN_PASSWORD SECRET_KEY_BASE RESEND_API_KEY RAILS_INBOUND_EMAIL_PASSWORD
+  ALLOWED_ORIGINS MAIL_FROM APP_URL API_HOST)
 optional=(MAIL_REDIRECT_TO MAIL_ALLOWLIST MAIL_DELIVER_TO_ANYONE ACME_CA TLS_INTERNAL)
 declare -A input=()
 while IFS= read -r line || [ -n "$line" ]; do
@@ -242,6 +244,7 @@ plain_settings() {
   printf 'ADMIN_DATABASE_URL=%s\n' "$(db_url chaosdesk_admin "${input[ADMIN_PASSWORD]}")"
   printf 'SECRET_KEY_BASE=%s\n' "${input[SECRET_KEY_BASE]}"
   printf 'RESEND_API_KEY=%s\n' "${input[RESEND_API_KEY]}"
+  printf 'RAILS_INBOUND_EMAIL_PASSWORD=%s\n' "${input[RAILS_INBOUND_EMAIL_PASSWORD]}"
   plain_settings
   for key in MAIL_REDIRECT_TO MAIL_ALLOWLIST MAIL_DELIVER_TO_ANYONE; do
     [ -z "${input[$key]:-}" ] || printf '%s=%s\n' "$key" "${input[$key]}"

@@ -61,7 +61,7 @@ Confirmed in api#51 (Dec 3):
 - A company's support address on the inbound subdomain is `support+<handle>@in.` (staging: `staging-in.`), using the handle chosen at sign-up (api#50). Companies forward their own support address to it. Replies will use `reply+<token>@in.` (api#54). Whether Email Routing delivers plus addresses on a subdomain with the `+` part intact is api#52's test; if it doesn't, the fallback is a catch-all on the apex domain (Week 2 decision C).
 - The Email Worker posts each raw email to Action Mailbox's relay ingress, authenticated by the relay password (`RAILS_INBOUND_EMAIL_PASSWORD`), as `message/rfc822`. It adds the envelope recipient as an `X-Original-To` header ahead of any the sender included, and the API reads the company from the first one, never from To or Cc. When a company forwards `support@acme.com` to us, To still says `support@acme.com`, and a message sent to two companies would otherwise be read the same way for both.
 - Mail to an address the API doesn't recognise (not a support address, an unknown handle, no sender) is logged by the inbound email's ID and marked bounced, and nothing is sent back: a bounce goes to the From address, which spam forges (backscatter).
-- The ingress is on in development and test. Production config, which staging also runs, keeps it off until api#52, which adds the password and the storage volume the web and job containers share (Week 2 decision E); until then it answers 404 there.
+- The ingress is on in every environment. In production config, which staging also runs, it came on with api#52 (Dec 3), together with its required password and the storage volume the web and job containers share (Week 2 decision E; record 0002).
 
 ## Proposed details
 
