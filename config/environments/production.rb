@@ -2,9 +2,10 @@ require "active_support/core_ext/integer/time"
 
 Rails.application.configure do
   # Prepare the ingress controller used to receive mail
-  # Off until api#52, which turns it on with its password and the storage volume the web and
-  # job containers share; until then the ingress answers 404 here.
-  # config.action_mailbox.ingress = :relay
+  # The Email Worker posts each raw email here (api#51, api#52). Its password is
+  # RAILS_INBOUND_EMAIL_PASSWORD, a required deploy input, and raw emails go in the storage volume
+  # the web slots and the worker share (deploy/app/compose.yaml).
+  config.action_mailbox.ingress = :relay
 
   # Settings specified here will take precedence over those in config/application.rb.
 
