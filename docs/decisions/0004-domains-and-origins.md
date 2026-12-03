@@ -1,6 +1,6 @@
 # 0004: Domains and origins
 
-Status: accepted, Nov 26, 2026; updated Nov 27, Nov 30, Dec 1 and Dec 2.
+Status: accepted, Nov 26, 2026; updated Nov 27, Nov 30, Dec 1, Dec 2 and Dec 3.
 
 ## Context
 
@@ -56,11 +56,18 @@ Confirmed in api#7 (Dec 2):
 - Anything new on nleffers.dev, such as the portfolio or a later project, falls under these records too. Before it gets its first certificate, check which CA its host uses and add an `issue` record if that CA isn't listed; otherwise the certificate is refused.
 - A missing entry fails slowly for a name that already has a certificate: it keeps working until renewal, then breaks about 60 days later. Inbound mail names need no certificate, since they carry only MX records.
 
+Confirmed in api#51 (Dec 3):
+
+- A company's support address on the inbound subdomain is `support+<handle>@in.` (staging: `staging-in.`), using the handle chosen at sign-up (api#50). Companies forward their own support address to it. Replies will use `reply+<token>@in.` (api#54). Whether Email Routing delivers plus addresses on a subdomain with the `+` part intact is api#52's test; if it doesn't, the fallback is a catch-all on the apex domain (Week 2 decision C).
+- The Email Worker posts each raw email to Action Mailbox's relay ingress, authenticated by the relay password (`RAILS_INBOUND_EMAIL_PASSWORD`), as `message/rfc822`. It adds the envelope recipient as an `X-Original-To` header ahead of any the sender included, and the API reads the company from the first one, never from To or Cc. When a company forwards `support@acme.com` to us, To still says `support@acme.com`, and a message sent to two companies would otherwise be read the same way for both.
+- Mail to an address the API doesn't recognise (not a support address, an unknown handle, no sender) is logged by the inbound email's ID and marked bounced, and nothing is sent back: a bounce goes to the From address, which spam forges (backscatter).
+- The ingress is on in development and test. Production config, which staging also runs, keeps it off until api#52, which adds the password and the storage volume the web and job containers share (Week 2 decision E); until then it answers 404 there.
+
 ## Proposed details
 
 To confirm while building:
 
-- Inbound mail: its own subdomain for the MX record, per environment (staging: staging-in.). Companies forward their support address to one on it (for example acme@in.), and replies come back to generated addresses (`reply+<token>@in.`), so Email Routing uses a catch-all rule that sends everything to the Worker. Check that Email Routing supports subdomains in its current form.
+- Replaced by "Confirmed in api#51" above for the address format (`support+<handle>@in.`, not `acme@in.`). Inbound mail: its own subdomain for the MX record, per environment (staging: staging-in.). Companies forward their support address to one on it (for example acme@in.), and replies come back to generated addresses (`reply+<token>@in.`), so Email Routing uses a catch-all rule that sends everything to the Worker. Check that Email Routing supports subdomains in its current form.
 - Outbound mail: sent from your domain (staging: staging-mail.), never as the company's own address: for example `"Acme Support" <acme@mail.>`, with Reply-To set to the reply address. SPF and DKIM on the sending subdomain, DMARC on the root domain. DMARC starts at p=none (added Nov 27, with no reporting address yet; Cloudflare's DMARC Management can supply one), then moves to quarantine and reject once reports show mail passing SPF and DKIM; going straight to reject can silently drop your own mail during setup.
 - Staging never emails real customers: an Action Mailer interceptor in staging drops or redirects any recipient not on an allowlist. The protection lives in code you control and tests cover it, rather than in a provider feature; Resend's test addresses serve automated checks.
 - HSTS on app. and api.. The .dev ending is already preloaded for HTTPS at the browser level, so there's no root-domain preload decision to make.
