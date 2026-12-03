@@ -36,7 +36,7 @@ RSpec.describe "Schema scan" do
 
   # Guards the scan itself: if the query found nothing, every check below would pass.
   it "finds the tenant tables" do
-    expect(tenant_tables.keys).to include("tickets", "messages", "users", "sessions")
+    expect(tenant_tables.keys).to include("tickets", "messages", "users", "sessions", "customers")
   end
 
   it "has row security on every table with company_id, apart from the allowlist" do

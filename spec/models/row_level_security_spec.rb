@@ -9,9 +9,9 @@ RSpec.describe "Row-level security" do
 
   before do
     Tenant.switch!(acme.id)
-    acme.tickets.create!(subject: "Acme's ticket")
+    create_ticket!(company: acme, subject: "Acme's ticket")
     Tenant.switch!(globex.id)
-    globex.tickets.create!(subject: "Globex's ticket")
+    create_ticket!(company: globex, subject: "Globex's ticket")
     Tenant.switch!(nil)
   end
 
@@ -34,12 +34,14 @@ RSpec.describe "Row-level security" do
   end
 
   it "refuses an insert into another company" do
+    globex_customer = create_customer!(company: globex, email_address: "pat@globex.test")
     Tenant.switch!(acme.id)
 
-    # insert! skips validations, so the row reaches Postgres. unscoped, because under the default
-    # scope insert! replaces company_id with the tenant's (Rails merges the scope's attributes
-    # over the ones given), and the row would quietly go to Acme instead.
-    expect { Ticket.unscoped { Ticket.insert!({ company_id: globex.id, subject: "Wrong company" }) } }
+    # A real Globex customer, so the only thing wrong with the row is its company. insert! skips
+    # validations, so the row reaches Postgres. unscoped, because under the default scope insert!
+    # replaces company_id with the tenant's (Rails merges the scope's attributes over the ones
+    # given), and the row would quietly go to Acme instead.
+    expect { Ticket.unscoped { Ticket.insert!({ company_id: globex.id, customer_id: globex_customer.id, subject: "Wrong company" }) } }
       .to raise_error(ActiveRecord::StatementInvalid, /violates row-level security policy/)
   end
 end

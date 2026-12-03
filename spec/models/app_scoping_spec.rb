@@ -8,9 +8,9 @@ RSpec.describe "App-layer tenant scoping" do
 
   before do
     Tenant.switch!(acme.id)
-    acme.tickets.create!(subject: "Acme's ticket")
+    create_ticket!(company: acme, subject: "Acme's ticket")
     Tenant.switch!(globex.id)
-    globex.tickets.create!(subject: "Globex's ticket")
+    create_ticket!(company: globex, subject: "Globex's ticket")
     Tenant.switch!(nil)
   end
 
@@ -35,7 +35,11 @@ RSpec.describe "App-layer tenant scoping" do
   it "fills in company_id on new records from the tenant" do
     Tenant.switch!(acme.id)
 
-    expect(Ticket.create!(subject: "New").company_id).to eq acme.id
+    # customer_id, not customer: assigning the record would fill company_id through the composite
+    # key, and this is about acts_as_tenant filling it in.
+    customer = create_customer!(company: acme)
+
+    expect(Ticket.create!(subject: "New", customer_id: customer.id).company_id).to eq acme.id
   end
 
   # without_tenant is for code that runs before the tenant is known. It only lifts the app

@@ -10,9 +10,9 @@ RSpec.describe "Tenants in background jobs" do
   before do
     ActiveJob::Base.queue_adapter.enqueued_jobs.clear
     Tenant.switch!(globex.id)
-    Ticket.create!(subject: "Globex's ticket")
+    create_ticket!(company: globex, subject: "Globex's ticket")
     Tenant.switch!(acme.id)
-    Ticket.create!(subject: "Acme's ticket")
+    create_ticket!(company: acme, subject: "Acme's ticket")
   end
 
   after do

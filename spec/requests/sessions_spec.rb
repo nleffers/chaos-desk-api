@@ -30,7 +30,7 @@ RSpec.describe "Sessions", type: :request do
       expect(response).to have_http_status(:created)
       expect(response.parsed_body).to eq(
         "user" => { "id" => ann.id, "email_address" => "ann@acme.test", "role" => "admin" },
-        "company" => { "id" => acme.id, "name" => "Acme" }
+        "company" => { "id" => acme.id, "name" => "Acme", "handle" => "acme" }
       )
       expect(latest_session).to have_attributes(user_id: ann.id, company_id: acme.id, ip_address: "203.0.113.1")
     end
