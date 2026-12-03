@@ -44,6 +44,6 @@ class SessionsController < ApplicationController
     def signed_in_json
       user = Current.user
       { user: { id: user.id, email_address: user.email_address, role: user.role },
-        company: { id: Current.company.id, name: Current.company.name } }
+        company: { id: Current.company.id, name: Current.company.name, handle: Current.company.handle } }
     end
 end

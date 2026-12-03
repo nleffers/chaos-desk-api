@@ -15,15 +15,6 @@ RSpec.describe "Tickets", type: :request do
     expect(response).to have_http_status(:created)
   end
 
-  # Tickets are under RLS, so each is created under its own company's tenant.
-  def create_ticket!(company:, subject:)
-    previous = Current.company_id
-    Tenant.switch!(company.id)
-    Ticket.create!(subject: subject)
-  ensure
-    Tenant.switch!(previous)
-  end
-
   def ticket_subjects
     response.parsed_body["tickets"].map { |ticket| ticket["subject"] }
   end

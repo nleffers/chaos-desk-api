@@ -1,6 +1,6 @@
 # 0005: Authentication, and deferring tokens
 
-Status: accepted, Nov 26, 2026; updated Nov 27, Nov 29, Nov 30 and Dec 1.
+Status: accepted, Nov 26, 2026; updated Nov 27, Nov 29, Nov 30, Dec 1 and Dec 3.
 
 ## Context
 
@@ -68,6 +68,11 @@ Confirmed in api#15:
 - Password reset: `POST /password` with an email address answers 202 with the same message whether or not the address has an account, and queues the email only if it does. Rate limited at 10 per 3 minutes per IP and 5 per 15 minutes per email. No dummy hash runs on a miss, since a request compares no password; the email goes through deliver_later, so a hit costs only a lookup and an enqueue more.
 - `PATCH /password` takes the token and the new password in the body, not the URL, since request paths are logged and body parameters named token are filtered. The token is has_secure_password's reset token: 15 minutes, and it stops matching once the password changes. The user ID is read from the token's signature, then the by-ID lookup, `Tenant.switch!`, the user loaded under RLS, and the full check, in that order; Rails' `find_by_token_for` can't be used directly, because its lookup runs before the tenant is set. Success ends every session and answers 204 without signing in. A bad or expired token is one 422; a blank password is a 422 too, since has_secure_password silently ignores a blank password on update.
 - The emailed link is `APP_URL/reset-password#<token>`: after the `#`, so the browser never sends the token to the server hosting the page, and it never appears in a Referer header. The mail job doesn't log its arguments, which include the link (`MailDeliveryJob.log_arguments = false`).
+
+Confirmed in api#50 (Dec 3):
+
+- `POST /registration` takes an optional `company_handle`: the company's mail handle, 2 to 40 lowercase letters, digits or hyphens, starting and ending with a letter or digit, and fixed once the company exists. Without one, the API makes it from the company name (Rails' `parameterize`), so a sign-up that doesn't send one still works (record 0006). A taken handle is a 422, "That handle is already in use.", told apart from a taken email by the unique index that refused it. A handle that breaks the rules, or a name that gives none (only non-Latin script, for example), is a 422 with the validation message.
+- The company in `POST /registration`'s and `GET /session`'s JSON now includes its `handle`.
 
 ## Consequences
 

@@ -33,7 +33,7 @@ if [ "$write_check" = "--write-check" ]; then
   echo "==> Checking the app role can sign a company up and add a user under its tenant (rolled back)..."
   app_psql <<-'SQL'
 	BEGIN;
-	SELECT set_config('app.company_id', sign_up_create_company('db-verify')::text, false) \gset
+	SELECT set_config('app.company_id', sign_up_create_company('db-verify', 'db-verify')::text, false) \gset
 	INSERT INTO users (company_id, email_address, password_digest, role, created_at, updated_at)
 	  VALUES (current_setting('app.company_id')::bigint, 'db-verify@db-verify.invalid', 'x', 'admin', now(), now());
 	DO $$

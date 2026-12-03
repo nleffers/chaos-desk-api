@@ -9,9 +9,9 @@ RSpec.describe "RLS behind app scoping" do
 
   before do
     Tenant.switch!(globex.id)
-    globex.tickets.create!(subject: "Globex's ticket")
+    create_ticket!(company: globex, subject: "Globex's ticket")
     Tenant.switch!(acme.id)
-    acme.tickets.create!(subject: "Acme's ticket")
+    create_ticket!(company: acme, subject: "Acme's ticket")
   end
 
   it "hides another company's rows inside without_tenant" do

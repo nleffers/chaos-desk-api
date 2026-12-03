@@ -1,6 +1,6 @@
 # 0001: Multi-tenant data isolation
 
-Status: accepted, Nov 26, 2026; updated Nov 27, Nov 29 and Dec 1.
+Status: accepted, Nov 26, 2026; updated Nov 27, Nov 29, Dec 1 and Dec 3.
 
 ## Context
 
@@ -60,6 +60,13 @@ Confirmed in api#12 and api#14:
 Confirmed in api#15:
 
 - Background jobs never carry acts_as_tenant's tenant. The gem hooks into every job: it saves the company current at enqueue and reloads it before the job runs, which RLS hides because the connection has no tenant yet (TenantNotFound), and even then it sets only its own tenant, not Current or the connection. `DropsCarriedTenant`, in `ApplicationJob` and in `MailDeliveryJob` (`ApplicationMailer`'s `delivery_job`), saves that tenant as nil. A job that works on one company's data takes `company_id` as an argument and runs inside `ApplicationJob#with_tenant`, which calls `Tenant.switch!` and clears it afterwards. Mailers take plain values, not records, since a record argument is reloaded before any tenant is set.
+
+Confirmed in api#50 (Dec 3):
+
+- `customers` is a tenant table like the others: RLS policy, acts_as_tenant, a unique `(company_id, email_address)` index (an email address is unique within a company, not across the app) and a unique `(company_id, id)` index as the target for composite keys.
+- Every ticket has a customer, through the composite key `(company_id, customer_id)` → `customers(company_id, id)`.
+- Each message has an author, a customer or an agent: two optional columns, each with its own composite key (`customers` and `users`), and a check, `messages_one_author`, that exactly one is set (`num_nonnulls(customer_id, user_id) = 1`). Two columns rather than one polymorphic "author", because only a real column can carry a composite key. Unlike `users.role`'s check, this one dumps the same from a migrated database and from one loaded from `structure.sql`: checked Dec 3 in a throwaway container (migrated with existing rows, migrated from empty, loaded and dumped again; all three identical).
+- `companies.handle` (the company's mail handle) is unique across the app, like email addresses, so sign-up's SECURITY DEFINER function now takes it: `sign_up_create_company(text, text)`. A taken handle fails on its unique index inside the function and reaches the app as `ActiveRecord::RecordNotUnique`, with the index's name readable from the error.
 
 ## Consequences
 

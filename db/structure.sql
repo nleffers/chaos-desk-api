@@ -38,15 +38,15 @@ CREATE FUNCTION public.sign_in_lookup_by_id(p_user_id bigint) RETURNS TABLE(user
 
 
 --
--- Name: sign_up_create_company(text); Type: FUNCTION; Schema: public; Owner: -
+-- Name: sign_up_create_company(text, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.sign_up_create_company(p_name text) RETURNS bigint
+CREATE FUNCTION public.sign_up_create_company(p_name text, p_handle text) RETURNS bigint
     LANGUAGE sql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
-    INSERT INTO companies (name, created_at, updated_at)
-    VALUES (p_name, now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC')
+    INSERT INTO companies (name, handle, created_at, updated_at)
+    VALUES (p_name, p_handle, now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC')
     RETURNING id
   $$;
 
@@ -75,7 +75,8 @@ CREATE TABLE public.companies (
     id bigint NOT NULL,
     name character varying NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL
+    updated_at timestamp(6) without time zone NOT NULL,
+    handle character varying NOT NULL
 );
 
 
@@ -99,6 +100,39 @@ ALTER SEQUENCE public.companies_id_seq OWNED BY public.companies.id;
 
 
 --
+-- Name: customers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.customers (
+    id bigint NOT NULL,
+    company_id bigint NOT NULL,
+    email_address character varying NOT NULL,
+    name character varying,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
+-- Name: customers_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.customers_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: customers_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.customers_id_seq OWNED BY public.customers.id;
+
+
+--
 -- Name: messages; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -108,7 +142,10 @@ CREATE TABLE public.messages (
     ticket_id bigint NOT NULL,
     body text NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL
+    updated_at timestamp(6) without time zone NOT NULL,
+    customer_id bigint,
+    user_id bigint,
+    CONSTRAINT messages_one_author CHECK ((num_nonnulls(customer_id, user_id) = 1))
 );
 
 
@@ -692,7 +729,8 @@ CREATE TABLE public.tickets (
     company_id bigint NOT NULL,
     subject character varying NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL
+    updated_at timestamp(6) without time zone NOT NULL,
+    customer_id bigint NOT NULL
 );
 
 
@@ -754,6 +792,13 @@ ALTER SEQUENCE public.users_id_seq OWNED BY public.users.id;
 --
 
 ALTER TABLE ONLY public.companies ALTER COLUMN id SET DEFAULT nextval('public.companies_id_seq'::regclass);
+
+
+--
+-- Name: customers id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.customers ALTER COLUMN id SET DEFAULT nextval('public.customers_id_seq'::regclass);
 
 
 --
@@ -903,6 +948,14 @@ ALTER TABLE ONLY public.ar_internal_metadata
 
 ALTER TABLE ONLY public.companies
     ADD CONSTRAINT companies_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: customers customers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.customers
+    ADD CONSTRAINT customers_pkey PRIMARY KEY (id);
 
 
 --
@@ -1066,10 +1119,45 @@ ALTER TABLE ONLY public.users
 
 
 --
+-- Name: index_companies_on_handle; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_companies_on_handle ON public.companies USING btree (handle);
+
+
+--
+-- Name: index_customers_on_company_id_and_email_address; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_customers_on_company_id_and_email_address ON public.customers USING btree (company_id, email_address);
+
+
+--
+-- Name: index_customers_on_company_id_and_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_customers_on_company_id_and_id ON public.customers USING btree (company_id, id);
+
+
+--
+-- Name: index_messages_on_company_id_and_customer_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_messages_on_company_id_and_customer_id ON public.messages USING btree (company_id, customer_id);
+
+
+--
 -- Name: index_messages_on_company_id_and_ticket_id; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX index_messages_on_company_id_and_ticket_id ON public.messages USING btree (company_id, ticket_id);
+
+
+--
+-- Name: index_messages_on_company_id_and_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_messages_on_company_id_and_user_id ON public.messages USING btree (company_id, user_id);
 
 
 --
@@ -1339,6 +1427,13 @@ CREATE INDEX index_solid_queue_semaphores_on_key_and_value ON public.solid_queue
 
 
 --
+-- Name: index_tickets_on_company_id_and_customer_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_tickets_on_company_id_and_customer_id ON public.tickets USING btree (company_id, customer_id);
+
+
+--
 -- Name: index_tickets_on_company_id_and_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1400,6 +1495,14 @@ ALTER TABLE ONLY public.users
 
 
 --
+-- Name: tickets fk_rails_76bdd3f343; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tickets
+    ADD CONSTRAINT fk_rails_76bdd3f343 FOREIGN KEY (company_id, customer_id) REFERENCES public.customers(company_id, id);
+
+
+--
 -- Name: solid_queue_batch_executions fk_rails_7c5e073422; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1429,6 +1532,14 @@ ALTER TABLE ONLY public.solid_queue_claimed_executions
 
 ALTER TABLE ONLY public.sessions
     ADD CONSTRAINT fk_rails_b00de7633c FOREIGN KEY (company_id, user_id) REFERENCES public.users(company_id, id);
+
+
+--
+-- Name: messages fk_rails_b1bc66ac41; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.messages
+    ADD CONSTRAINT fk_rails_b1bc66ac41 FOREIGN KEY (company_id, customer_id) REFERENCES public.customers(company_id, id);
 
 
 --
@@ -1464,6 +1575,22 @@ ALTER TABLE ONLY public.messages
 
 
 --
+-- Name: customers fk_rails_ef51a916ef; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.customers
+    ADD CONSTRAINT fk_rails_ef51a916ef FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: messages fk_rails_f99e58330e; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.messages
+    ADD CONSTRAINT fk_rails_f99e58330e FOREIGN KEY (company_id, user_id) REFERENCES public.users(company_id, id);
+
+
+--
 -- Name: companies; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -1474,6 +1601,19 @@ ALTER TABLE public.companies ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY companies_tenant_isolation ON public.companies USING ((id = (NULLIF(current_setting('app.company_id'::text, true), ''::text))::bigint));
+
+
+--
+-- Name: customers; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.customers ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: customers customers_tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY customers_tenant_isolation ON public.customers USING ((company_id = (NULLIF(current_setting('app.company_id'::text, true), ''::text))::bigint));
 
 
 --
@@ -1522,6 +1662,15 @@ CREATE POLICY users_tenant_isolation ON public.users USING ((company_id = (NULLI
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261203111745'),
+('20261203111744'),
+('20261203111743'),
+('20261203111742'),
+('20261203111741'),
+('20261203111740'),
+('20261203111739'),
+('20261203111738'),
+('20261203111656'),
 ('20261130060625'),
 ('20261130055429'),
 ('20261130053434'),
