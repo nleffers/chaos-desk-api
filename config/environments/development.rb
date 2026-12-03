@@ -41,6 +41,10 @@ Rails.application.configure do
   # Mail is never sent from development: each message is written to a file in tmp/mails instead.
   config.action_mailer.delivery_method = :file
 
+  # Inbound mail arrives through Action Mailbox's relay ingress (api#51), posted by the Email
+  # Worker. Its password comes from RAILS_INBOUND_EMAIL_PASSWORD; without it, posts fail.
+  config.action_mailbox.ingress = :relay
+
   # The sender, and where links in emails point: the Vue dev server (see config.x.allowed_origins).
   config.x.mail_from = "ChaosDesk <no-reply@example.test>"
   config.x.app_url = "http://localhost:5173"

@@ -43,5 +43,8 @@ module ChaosDeskApi
     # API mode drops the cookie middleware; sign-in uses a signed session cookie (record 0005).
     config.middleware.use ActionDispatch::Cookies
     config.active_record.schema_format = :sql
+    # Active Storage holds only inbound raw emails (api#51), which nothing serves over HTTP, so its
+    # file-serving routes stay off.
+    config.active_storage.draw_routes = false
   end
 end
