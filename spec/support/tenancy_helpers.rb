@@ -47,6 +47,15 @@ module TenancyHelpers
     Tenant.switch!(previous)
   end
 
+  # A pending user (api#57): invited to company, not yet accepted. Same tenant handling as above.
+  def create_pending_user!(company:, email_address:, role: "agent")
+    previous = Current.company_id
+    Tenant.switch!(company.id)
+    User.invite!(email_address: email_address, role: role)
+  ensure
+    Tenant.switch!(previous)
+  end
+
   # Current setting on a connection, as the policies see it ("" when no tenant).
   def tenant_setting(connection = ActiveRecord::Base.lease_connection)
     connection.select_value("SELECT current_setting('app.company_id', true)")

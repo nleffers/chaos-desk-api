@@ -75,6 +75,17 @@ RSpec.describe "Password reset", type: :request do
       expect(ActiveJob::Base.queue_adapter.enqueued_jobs).to be_empty
     end
 
+    it "sends a pending user nothing, with the usual answer (api#57)" do
+      create_pending_user!(company: acme, email_address: "cat@acme.test")
+      ask_for_reset("nobody@acme.test")
+      unknown = [ response.status, response.body ]
+
+      ask_for_reset("cat@acme.test")
+
+      expect([ response.status, response.body ]).to eq unknown
+      expect(ActiveJob::Base.queue_adapter.enqueued_jobs).to be_empty
+    end
+
     it "refuses more than 5 requests in 15 minutes for one address, from different IPs" do
       memory_store = ActiveSupport::Cache::MemoryStore.new
       # See the rate-limit specs in sessions_spec.rb.

@@ -145,4 +145,15 @@ RSpec.describe "Opening a ticket", type: :request do
     expect(missing).to eq(other_company)
     expect(as(acme) { Ticket.count }).to eq 0
   end
+
+  it "refuses someone whose invitation is still pending (api#57)" do
+    cat = create_pending_user!(company: acme, email_address: "cat@acme.test")
+    sign_in
+
+    open_ticket(assignee_id: cat.id)
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(response.parsed_body).to eq("errors" => [ "Assignee must be someone in your company" ])
+    expect(as(acme) { Ticket.count }).to eq 0
+  end
 end

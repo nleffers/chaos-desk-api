@@ -1,6 +1,8 @@
 # Password reset by email (record 0005), as JSON. POST /password asks for a reset email;
 # PATCH /password sets the new password with the emailed token.
 class PasswordsController < ApplicationController
+  include TokenLookup
+
   allow_unauthenticated_access
 
   TOO_MANY = -> { render json: { error: "Too many attempts. Try again later." }, status: :too_many_requests }
@@ -12,12 +14,13 @@ class PasswordsController < ApplicationController
     by: -> { User.normalize_value_for(:email_address, params[:email_address].to_s) }
 
   # The same response whether or not the address has an account. The email goes through
-  # deliver_later, so a known address returns about as fast as an unknown one.
+  # deliver_later, so a known address returns about as fast as an unknown one. A pending user
+  # (api#57) gets nothing, with the same response: they set a password by accepting the invitation.
   def create
     if (found = SignInLookup.by_email(params[:email_address].to_s))
       Tenant.switch!(found.company_id)
       user = User.find(found.user_id)
-      PasswordsMailer.reset(user.email_address, reset_url(user.password_reset_token)).deliver_later
+      PasswordsMailer.reset(user.email_address, reset_url(user.password_reset_token)).deliver_later unless user.pending?
     end
     render json: { message: SENT }, status: :accepted
   end
@@ -25,7 +28,7 @@ class PasswordsController < ApplicationController
   # Sets the new password, then ends every session the user has, since a reset often follows a
   # compromised account. It doesn't sign the user in: they sign in with the new password.
   def update
-    user = user_for_reset_token(params[:token].to_s)
+    user = user_for_token(:password_reset, params[:token].to_s)
     return render json: { error: BAD_TOKEN }, status: :unprocessable_content unless user
 
     # has_secure_password ignores a blank password on update instead of failing, so check here.
@@ -42,21 +45,6 @@ class PasswordsController < ApplicationController
   end
 
   private
-    # The token's own signature names the user, readable before any tenant is set. Then, in the
-    # order record 0005 gives: find the user's company through the by-ID lookup, set the tenant,
-    # load the user under RLS, and only then run the full check, which compares the token with the
-    # loaded user (it stops matching once the password changes). Rails' find_by_token_for can't be
-    # used directly: its find_by runs before the tenant is set, so RLS would hide the user.
-    def user_for_reset_token(token)
-      User.token_definitions.fetch(:password_reset).resolve_token(token) do |user_id|
-        found = SignInLookup.by_id(user_id)
-        next unless found
-
-        Tenant.switch!(found.company_id)
-        User.find_by(id: found.user_id)
-      end
-    end
-
     # The Vue app's reset page. The token goes after "#", so the browser never sends it to the
     # server hosting the page, and it never appears in a Referer header.
     def reset_url(token)

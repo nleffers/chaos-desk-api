@@ -31,14 +31,16 @@ class SessionsController < ApplicationController
 
   private
     # Before a tenant is set users can't be read, so the lookup function finds the user's IDs
-    # first. Then the tenant is set and the user loaded under RLS to check the password.
+    # first. Then the tenant is set and the user loaded under RLS to check the password. A pending
+    # user (api#57) is refused like a wrong password, and the password is still checked first, so
+    # the bcrypt cost is the same either way.
     def authenticate(email_address, password)
       found = SignInLookup.by_email(email_address)
       return User.compare_against_dummy(password) unless found
 
       Tenant.switch!(found.company_id)
       user = User.find(found.user_id)
-      user if user.authenticate(password)
+      user if user.authenticate(password) && !user.pending?
     end
 
     def signed_in_json

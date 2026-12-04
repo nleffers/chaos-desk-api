@@ -41,6 +41,37 @@ RSpec.describe User do
     expect(user.errors[:role]).to be_present
   end
 
+  describe "invitations (api#57)" do
+    before { Tenant.switch!(acme.id) }
+
+    it "creates a pending user with a password nobody knows, and the digest column filled" do
+      cat = described_class.invite!(email_address: "cat@acme.test", role: "agent")
+
+      expect(cat).to be_pending
+      expect(cat.password_digest).to be_present
+      expect(described_class.active.pluck(:email_address)).to eq [ "ann@acme.test" ]
+      expect(described_class.pending.pluck(:email_address)).to eq [ "cat@acme.test" ]
+    end
+
+    it "finds the user by an invitation token while pending, and not once accepted" do
+      cat = described_class.invite!(email_address: "cat@acme.test", role: "agent")
+      token = cat.invitation_token
+
+      expect(described_class.find_by_token_for(:invitation, token)).to eq cat
+      cat.accept_invitation("cat's own password")
+      expect(cat).not_to be_pending
+      expect(described_class.find_by_token_for(:invitation, token)).to be_nil
+    end
+
+    # The token carries invitation_sent_at as JSON, to the millisecond; Postgres keeps microseconds.
+    it "still matches after invitation_sent_at goes through the database" do
+      cat = described_class.invite!(email_address: "cat@acme.test", role: "agent")
+      token = cat.invitation_token
+
+      expect(described_class.find_by_token_for(:invitation, token)).to eq described_class.find(cat.id)
+    end
+  end
+
   it "refuses an insert into another company" do
     Tenant.switch!(acme.id)
 
