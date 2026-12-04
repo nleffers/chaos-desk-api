@@ -6,10 +6,13 @@ Rails.application.routes.draw do
   # Password reset: ask for the email (POST), then set the new password with its token (PATCH).
   resource :password, only: %i[ create update ]
   # The signed-in company's tickets: the list, and one ticket with its conversation.
-  resources :tickets, only: %i[ index show ] do
+  # Agents open tickets and change their status and assignee (api#56).
+  resources :tickets, only: %i[ index show create update ] do
     # An agent's reply (api#54).
     resources :messages, only: :create
   end
+  # The company's people, for the assignee picker (api#56).
+  resources :users, only: :index
   # Define your application routes per the DSL in https://guides.rubyonrails.org/routing.html
 
   # Reveal health status on /up that returns 200 if the app boots with no exceptions, otherwise 500.

@@ -73,4 +73,32 @@ RSpec.describe RepliesMailer, type: :mailer do
     expect(mail.text_part.body.to_s).to include("On our way.\n<b>Not bold</b> & done")
     expect(mail.html_part.body.to_s).to include("On our way.<br>&lt;b&gt;Not bold&lt;/b&gt; &amp; done")
   end
+
+  describe "new_ticket (api#56)" do
+    def new_ticket_mail
+      described_class.new_ticket(
+        customer_email_address: "zoe@example.test", customer_name: "Zoë Customer",
+        company_name: "Acme", company_handle: "acme", reply_token: "abc123",
+        subject: "Re: your call", body: "We'll be there.\nTuesday", message_id: "first@chaosdesk-mail.example.test"
+      )
+    end
+
+    it "comes from the company, answered to the ticket's reply address, with the subject as given" do
+      mail = new_ticket_mail
+
+      expect(mail.from).to eq [ "acme@chaosdesk-mail.example.test" ]
+      expect(mail.reply_to).to eq [ "reply+abc123@in.example.test" ]
+      expect(mail.subject).to eq "Re: your call"
+      expect(mail.message_id).to eq "first@chaosdesk-mail.example.test"
+      expect(mail.header["In-Reply-To"]).to be_nil
+      expect(mail.header["References"]).to be_nil
+    end
+
+    it "uses the same text and HTML as a reply" do
+      mail = new_ticket_mail
+
+      expect(mail.text_part.body.to_s).to include("We'll be there.\nTuesday")
+      expect(mail.html_part.body.to_s).to include("We&#39;ll be there.<br>Tuesday")
+    end
+  end
 end

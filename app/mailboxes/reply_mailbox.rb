@@ -17,6 +17,8 @@ class ReplyMailbox < ApplicationMailbox
       # Only if the ticket was deleted after the lookup above.
       next if ticket.nil?
 
+      # A customer's answer sets the ticket back to open (api#56, Week 2 decision I).
+      ticket.open! unless ticket.open?
       # Whoever sent it, even if it's not the ticket's customer (someone it was forwarded to):
       # found or created as a customer of this company.
       ticket.messages.create!(customer: find_or_create_customer(from), body: body_text, email_message_id: mail.message_id)

@@ -56,6 +56,16 @@ RSpec.describe ReplyMailbox, type: :mailbox do
       email_message_id: "answer@example.test")
   end
 
+  it "sets a pending or closed ticket back to open (api#56)" do
+    %w[ pending closed ].each do |status|
+      as(acme) { Ticket.find(ticket.id).update!(status: status) }
+
+      deliver(message_id: "<answer-#{status}@example.test>")
+
+      expect(as(acme) { Ticket.find(ticket.id).status }).to eq "open"
+    end
+  end
+
   it "finds the ticket whatever the capitalisation of the address" do
     deliver("Reply+#{token.upcase}@IN.example.test")
 
@@ -95,6 +105,7 @@ RSpec.describe ReplyMailbox, type: :mailbox do
     deliver("reply+#{beta_token}@in.example.test", from: "zoe@example.test")
 
     expect(messages_of(acme)).to be_empty
+    expect(as(acme) { Ticket.find(ticket.id).status }).to eq "open"
     beta_message = messages_of(beta).sole
     expect(beta_message.ticket_id).to eq beta_ticket.id
     expect(beta_message.customer.company_id).to eq beta.id

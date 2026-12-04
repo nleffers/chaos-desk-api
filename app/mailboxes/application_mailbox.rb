@@ -23,18 +23,10 @@ class ApplicationMailbox < ActionMailbox::Base
       sender if sender&.address.present?
     end
 
-    # Call inside the company's tenant. The name comes from the From header the first time only;
-    # an existing customer's isn't overwritten. Two emails from a new customer at once: the unique
-    # (company_id, email_address) index refuses the second insert, so look the first one up. The
-    # savepoint keeps that refusal from aborting the outer transaction.
+    # Call inside the company's tenant. The name comes from the From header the first time only
+    # (Customer.find_or_create_for!).
     def find_or_create_customer(sender)
-      Customer.transaction(requires_new: true) do
-        Customer.find_or_create_by!(email_address: sender.address) do |customer|
-          customer.name = clean(sender.display_name).presence
-        end
-      end
-    rescue ActiveRecord::RecordNotUnique
-      Customer.find_by!(email_address: sender.address)
+      Customer.find_or_create_for!(sender.address, name: clean(sender.display_name))
     end
 
     # The plain-text part if there is one; otherwise the HTML part with its tags removed. decoded

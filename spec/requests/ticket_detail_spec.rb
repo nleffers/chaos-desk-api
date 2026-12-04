@@ -59,8 +59,10 @@ RSpec.describe "Ticket detail", type: :request do
     expect(response.parsed_body).to eq("ticket" => {
       "id" => ticket.id,
       "subject" => "Printer on fire",
+      "status" => "open",
       "created_at" => ticket.created_at.as_json,
       "customer" => customer,
+      "assignee" => nil,
       "messages" => [
         { "id" => first.id, "body" => "It is on fire.", "created_at" => first.created_at.as_json,
           "author" => customer.merge("type" => "customer") },

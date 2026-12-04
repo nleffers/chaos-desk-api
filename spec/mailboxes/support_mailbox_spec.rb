@@ -57,6 +57,8 @@ RSpec.describe SupportMailbox, type: :mailbox do
     expect(inbound_email).to be_delivered
     ticket = tickets_of(acme).sole
     expect(ticket.subject).to eq "Printer on fire"
+    # Inbound tickets start open and unassigned (api#56).
+    expect(ticket).to have_attributes(status: "open", assignee_id: nil)
     expect(ticket.customer).to have_attributes(email_address: "zoe@example.test", name: "Zoë Customer")
     expect(messages_of(acme).sole).to have_attributes(body: "It is on fire.", customer_id: ticket.customer_id, user_id: nil)
   end
