@@ -5,8 +5,8 @@ Rails.application.routes.draw do
   resource :registration, only: :create
   # Password reset: ask for the email (POST), then set the new password with its token (PATCH).
   resource :password, only: %i[ create update ]
-  # The signed-in company's tickets.
-  resources :tickets, only: :index
+  # The signed-in company's tickets: the list, and one ticket with its conversation.
+  resources :tickets, only: %i[ index show ]
   # Define your application routes per the DSL in https://guides.rubyonrails.org/routing.html
 
   # Reveal health status on /up that returns 200 if the app boots with no exceptions, otherwise 500.

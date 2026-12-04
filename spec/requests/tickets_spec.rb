@@ -35,17 +35,19 @@ RSpec.describe "Tickets", type: :request do
     expect(response.parsed_body).to eq("tickets" => [])
   end
 
-  it "returns only the signed-in company's tickets, newest first, with id, subject and created_at" do
-    older = create_ticket!(company: acme, subject: "Printer on fire")
-    newer = create_ticket!(company: acme, subject: "Password reset")
+  it "returns only the signed-in company's tickets, newest first, with id, subject, created_at and customer" do
+    zoe = create_customer!(company: acme, email_address: "zoe@example.test", name: "Zoë Customer")
+    older = create_ticket!(company: acme, subject: "Printer on fire", customer: zoe)
+    newer = create_ticket!(company: acme, subject: "Password reset", customer: zoe)
     create_ticket!(company: globex, subject: "Globex's ticket")
     sign_in
 
     get "/tickets"
 
+    customer = { "id" => zoe.id, "name" => "Zoë Customer", "email_address" => "zoe@example.test" }
     expect(response.parsed_body["tickets"]).to eq([
-      { "id" => newer.id, "subject" => "Password reset", "created_at" => newer.created_at.as_json },
-      { "id" => older.id, "subject" => "Printer on fire", "created_at" => older.created_at.as_json }
+      { "id" => newer.id, "subject" => "Password reset", "created_at" => newer.created_at.as_json, "customer" => customer },
+      { "id" => older.id, "subject" => "Printer on fire", "created_at" => older.created_at.as_json, "customer" => customer }
     ])
   end
 
@@ -67,12 +69,12 @@ RSpec.describe "Tickets", type: :request do
   it "still shows only the company's tickets with the app layer's scope removed" do
     create_ticket!(company: acme, subject: "Printer on fire")
     create_ticket!(company: globex, subject: "Globex's ticket")
-    allow(Ticket).to receive(:order).and_wrap_original { |_original, *args| Ticket.unscoped.order(*args) }
+    allow(Ticket).to receive(:includes).and_wrap_original { |_original, *args| Ticket.unscoped.includes(*args) }
     sign_in
 
     get "/tickets"
 
-    expect(Ticket).to have_received(:order)
+    expect(Ticket).to have_received(:includes)
     expect(ticket_subjects).to eq([ "Printer on fire" ])
   end
 end
