@@ -54,6 +54,8 @@ apt-get update -q
 apt-get upgrade -y -q
 # Oracle's image already has all of these; then this changes nothing.
 apt-get install -y -q unattended-upgrades iptables-persistent ca-certificates curl openssl
+# Encrypts the nightly backup (api#55). Ubuntu 24.04 has age 1.1.1.
+apt-get install -y -q age
 
 log "Checking automatic security updates"
 auto=/etc/apt/apt.conf.d/20auto-upgrades
@@ -185,8 +187,9 @@ fi
 
 log "Checking $ROOT and the chaosdesk network"
 install -d -m 755 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$ROOT" "$ROOT/postgres" "$ROOT/app" "$ROOT/app/caddy"
-# The env files: readable only by the deploy user (record 0002).
-install -d -m 700 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$ROOT/env"
+# The env files: readable only by the deploy user (record 0002). The backup's encrypted file waits
+# in backups/ for its upload (api#55).
+install -d -m 700 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$ROOT/env" "$ROOT/backups"
 docker network inspect chaosdesk >/dev/null 2>&1 || docker network create chaosdesk >/dev/null
 
 # --- 7. Postgres --------------------------------------------------------------------------------
@@ -208,10 +211,56 @@ install -m 644 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$HERE/postgres/compose.yaml"
 # Changes nothing if Postgres is already running this compose file.
 sudo -u "$DEPLOY_USER" docker compose -f "$ROOT/postgres/compose.yaml" up -d --wait
 
+# --- 8. The nightly backup ----------------------------------------------------------------------
+# A systemd timer runs deploy/backup.sh as the deploy user (api#55). The script comes from the copy
+# of deploy/ that each deploy makes at $ROOT/deploy/, so it's always the deployed version. Until
+# the first deploy, there's no script and no settings: each night's run fails, and says so in the
+# journal (journalctl -u chaosdesk-backup).
+
+log "Checking the backup timer"
+backup_service='[Unit]
+Description=ChaosDesk nightly database backup (api#55)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User='"$DEPLOY_USER"'
+Group='"$DEPLOY_USER"'
+ExecStart='"$ROOT"'/deploy/backup.sh'
+backup_timer='[Unit]
+Description=Run the ChaosDesk backup nightly (api#55)
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 UTC
+# Spread over 15 minutes, so the two servers and everyone else on B2 do not all start at once.
+RandomizedDelaySec=15min
+# A run missed while the server was off happens soon after it starts again.
+Persistent=true
+
+[Install]
+WantedBy=timers.target'
+units_changed=""
+for unit in service timer; do
+  file="/etc/systemd/system/chaosdesk-backup.$unit"
+  if [ "$unit" = service ]; then want="$backup_service"; else want="$backup_timer"; fi
+  if [ "$(cat "$file" 2>/dev/null)" != "$want" ]; then
+    printf '%s\n' "$want" >"$file"
+    units_changed=1
+  fi
+done
+if [ -n "$units_changed" ]; then
+  systemctl daemon-reload
+  log "Backup units written"
+fi
+systemctl enable --now chaosdesk-backup.timer >/dev/null 2>&1
+
 log "Setup done."
 cat <<EOF
 
 Still by hand, if not done yet:
   - The VM's security list in the Oracle console: allow TCP 80 and 443 in.
-  - The first deploy (deploy.sh, from CI) creates the roles and the database.
+  - The first deploy (deploy.sh, from CI) creates the roles and the database, and writes the
+    backup's settings. Until then the nightly backup fails (journalctl -u chaosdesk-backup).
 EOF

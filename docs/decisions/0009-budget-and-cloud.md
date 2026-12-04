@@ -26,7 +26,7 @@ Status: accepted, Dec 2, 2026.
 | The API's servers, staging and production | Oracle Cloud Always Free: two ARM A1 VMs, 1 core and 6 GB each (record 0003) | Free |
 | CI, ARM image builds, the image registry | GitHub, free for public repos: Actions with ARM runners, public GHCR images (records 0002, 0003) | Free |
 | Outbound email | Resend, free plan: 3,000 a month, 100 a day (record 0005) | Free |
-| Backups | Cloudflare R2's free tier (planned, record 0003) | Free, within its limits |
+| Backups | Backblaze B2, free plan: the first 10 GB (decision K, Dec 4, api#55; record 0003) | Free: no card on file, so nothing can be charged |
 | Metrics | Grafana Cloud, free plan (record 0010) | Free |
 
 **How it maps onto AWS.** The goal is that moving to AWS is a redeploy, not a redesign (record 0003). Most pieces map across one for one. Some would need redesigning to get there: secrets and server access work differently on AWS, and two pieces have a managed option that would change the design (RDS for Postgres, a load balancer for Caddy). The AWS names are given for orientation; they weren't checked against AWS's documentation when this was written.
@@ -35,7 +35,7 @@ Status: accepted, Dec 2, 2026.
 |---|---|
 | Oracle A1 VM running Docker | EC2 |
 | Postgres in a container on the VM | RDS (managed Postgres), or Postgres on EC2 as here |
-| Cloudflare R2 backups | S3 |
+| Backblaze B2 backups | S3 |
 | CI's access to the servers (an SSH key in GitHub's secrets) | CI signs in to AWS with a short-lived IAM role (GitHub's OIDC login) instead of a stored key |
 | The app's secrets (GitHub environment secrets, written to env files) | Secrets Manager |
 | SSH to the server | Systems Manager Session Manager, or SSH as here |
@@ -45,6 +45,14 @@ Status: accepted, Dec 2, 2026.
 | Caddy (HTTPS, traffic switching) | An Application Load Balancer with ACM certificates, or Caddy on EC2 as here |
 
 A fuller write-up, "How this would run on AWS", is planned. It isn't written yet, and this record will link to it when it is.
+
+## Settled while building
+
+Confirmed in api#55 (Dec 4), backups:
+
+- **B2, not R2** (decision K, Nick). B2's sign-up says "No credit card required". R2 is turned on through a checkout flow, and Cloudflare's billing policy asks for "a valid payment method before … enabling subscriptions", so it would almost certainly have meant a card on file.
+- **There's no B2 spending cap:** B2 doesn't allow one without a card. Without a card on file there's nothing to charge, which is this record's rule. What B2 does when a card-less account reaches its free limits is unverified; its API docs show non-paying accounts get a 403 past their daily transaction caps. Use is a few MB against 10 GB.
+- **Object Lock costs nothing extra** (Backblaze's Object Lock page).
 
 ## Consequences
 
