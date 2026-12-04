@@ -34,6 +34,14 @@ echo "==> Applying cluster-wide roles from db/roles.sql..."
   -v admin_password="$ADMIN_PASSWORD" \
   -f "$(dirname "$0")/../db/roles.sql"
 
+# The monitoring role (api#58), only where Alloy runs: the servers set MONITOR_PASSWORD.
+if [ -n "${MONITOR_PASSWORD:-}" ]; then
+  echo "==> Applying the monitoring role from db/monitor_role.sql..."
+  "${PSQL_BASE[@]}" -d "$MAINTENANCE_DB" \
+    -v monitor_password="$MONITOR_PASSWORD" \
+    -f "$(dirname "$0")/../db/monitor_role.sql"
+fi
+
 for db in "$@"; do
   echo "==> Checking database '${db}'..."
   db_exists=$("${PSQL_BASE[@]}" -d "$MAINTENANCE_DB" -tAq -v db_name="$db" <<<"SELECT 1 FROM pg_database WHERE datname = :'db_name'")

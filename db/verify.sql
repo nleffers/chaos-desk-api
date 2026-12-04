@@ -20,6 +20,17 @@ BEGIN
   IF NOT (SELECT rolbypassrls FROM pg_roles WHERE rolname = 'chaosdesk_admin') THEN
     failures := array_append(failures, 'chaosdesk_admin can''t bypass RLS');
   END IF;
+  -- The monitoring role (db/monitor_role.sql; api#58), where it exists: statistics only, no rows.
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'chaosdesk_monitor') THEN
+    IF (SELECT rolbypassrls FROM pg_roles WHERE rolname = 'chaosdesk_monitor') THEN
+      failures := array_append(failures, 'chaosdesk_monitor can bypass RLS');
+    END IF;
+    FOR r IN SELECT c.oid::regclass AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm')
+          AND has_table_privilege('chaosdesk_monitor', c.oid, 'SELECT') LOOP
+      failures := array_append(failures, format('chaosdesk_monitor can read %s', r.name));
+    END LOOP;
+  END IF;
 
   -- Ownership. RLS doesn't apply to a table's owner, so the app role must own nothing, or RLS
   -- would stop applying to it on that table. Everything in public belongs to the owner role.

@@ -1,0 +1,60 @@
+// What Grafana Alloy collects on one server, and where it sends it (api#58; record 0010).
+// Every series gets an env label (staging or production). Labels never include IDs or paths, to
+// stay under Grafana Cloud's free 10,000 series.
+
+// The VM: CPU, memory, disk, from the host's /proc, /sys and / (mounted read-only), plus the
+// *.prom files in /host/metrics: backup.sh's last success time.
+prometheus.exporter.unix "node" {
+  procfs_path = "/host/proc"
+  sysfs_path  = "/host/sys"
+  rootfs_path = "/host/root"
+
+  textfile {
+    directory = "/host/metrics"
+  }
+}
+
+// Postgres's statistics, as chaosdesk_monitor (pg_monitor only: no table rows).
+prometheus.exporter.postgres "chaosdesk" {
+  data_source_names = [sys.env("POSTGRES_MONITOR_DSN")]
+
+  // Alloy's default collectors, minus the two that report every table separately
+  // (stat_user_tables, statio_user_tables): about 27 series per metric for our schema, which
+  // nearly tripled Postgres's share of the free 10,000 (measured on a throwaway server, Dec 4).
+  enabled_collectors = [
+    "database", "locks", "replication", "replication_slot", "roles",
+    "stat_bgwriter", "stat_database", "stat_progress_vacuum", "wal",
+  ]
+}
+
+prometheus.scrape "chaosdesk" {
+  targets = array.concat(
+    prometheus.exporter.unix.node.targets,
+    prometheus.exporter.postgres.chaosdesk.targets,
+    [
+      // Caddy's own metrics, on an internal port (deploy.sh's Caddyfile).
+      {"__address__" = "caddy:2020", "job" = "caddy"},
+      // Rails' metrics: Caddy forwards this internal port to whichever web slot is live, so Alloy
+      // always scrapes the running one and needs no access to Docker.
+      {"__address__" = "caddy:9394", "job" = "rails"},
+    ],
+  )
+  // One sample a minute per series: Grafana Cloud's default.
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.remote_write "grafana_cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_CLOUD_PROMETHEUS_URL")
+
+    basic_auth {
+      username = sys.env("GRAFANA_CLOUD_PROMETHEUS_USER")
+      password = sys.env("GRAFANA_CLOUD_API_TOKEN")
+    }
+  }
+
+  external_labels = {
+    env = sys.env("MONITORING_ENVIRONMENT"),
+  }
+}

@@ -1,0 +1,45 @@
+# Grafana Alloy for one server, staging or production (api#58; record 0010). It collects the
+# server's metrics every 60 seconds and sends them to Grafana Cloud. A Compose project of its own,
+# like Postgres, so an app deploy never restarts it. deploy.sh copies this folder to
+# /srv/chaosdesk/alloy/, writes ../env/alloy.env, and starts it.
+name: chaosdesk-alloy
+
+services:
+  alloy:
+    image: grafana/alloy:v1.22.0
+    restart: unless-stopped
+    # The node exporter labels the VM's series with this as `instance`. Without it, each new
+    # container's random ID would make the same VM look like a new one after every recreate.
+    hostname: chaosdesk-vm
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --storage.path=/var/lib/alloy/data
+      # Alloy's own web page, for debugging: inside this container only.
+      - --server.http.listen-addr=127.0.0.1:12345
+    # Grafana Cloud's address, user and token, the Postgres exporter's connection, and the env
+    # label. Written by deploy.sh; readable only by the deploy user (record 0002).
+    env_file: ../env/alloy.env
+    volumes:
+      # The folder, not the file, so a config replaced by moving a new file into place is seen
+      # (the same reason Caddy's folder is mounted).
+      - .:/etc/alloy:ro
+      # Samples waiting to be sent, kept across restarts.
+      - alloy-data:/var/lib/alloy/data
+      # The host's CPU, memory and disk figures for the node exporter, read-only. No Docker socket.
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro
+      # Metrics other programs write as files: backup.sh's last success time (api#55).
+      - ../metrics:/host/metrics:ro
+    # No published ports. It reaches Caddy (and through it, the live web slot) and Postgres by
+    # name on the chaosdesk network.
+    networks:
+      - chaosdesk
+
+volumes:
+  alloy-data:
+
+networks:
+  chaosdesk:
+    external: true

@@ -48,3 +48,6 @@ gem "strong_migrations", "~> 2.8"
 gem "acts_as_tenant", "~> 2.3"
 
 gem "resend", "~> 1.22"
+
+gem "prometheus-client", "~> 5.0"
+gem "webrick", "~> 1.9"

@@ -186,7 +186,10 @@ fi
 # --- 6. Folders and the Docker network ----------------------------------------------------------
 
 log "Checking $ROOT and the chaosdesk network"
-install -d -m 755 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$ROOT" "$ROOT/postgres" "$ROOT/app" "$ROOT/app/caddy"
+# alloy/: Grafana Alloy's Compose project, which deploy.sh fills (api#58). metrics/: metrics other
+# programs write as files for Alloy to read, like backup.sh's last success time.
+install -d -m 755 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$ROOT" "$ROOT/postgres" "$ROOT/app" "$ROOT/app/caddy" \
+  "$ROOT/alloy" "$ROOT/metrics"
 # The env files: readable only by the deploy user (record 0002). The backup's encrypted file waits
 # in backups/ for its upload (api#55).
 install -d -m 700 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$ROOT/env" "$ROOT/backups"

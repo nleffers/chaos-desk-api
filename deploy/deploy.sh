@@ -14,6 +14,8 @@
 #             MAIL_DOMAIN INBOUND_DOMAIN (where replies are sent from and answered to; api#54)
 #             BACKUP_S3_ENDPOINT BACKUP_S3_REGION BACKUP_S3_BUCKET BACKUP_S3_ACCESS_KEY_ID
 #             BACKUP_S3_SECRET_ACCESS_KEY BACKUP_AGE_RECIPIENT (the nightly backup; backup.sh, api#55)
+#             GRAFANA_CLOUD_PROMETHEUS_URL GRAFANA_CLOUD_PROMETHEUS_USER GRAFANA_CLOUD_API_TOKEN
+#             MONITOR_PASSWORD MONITORING_ENVIRONMENT (metrics to Grafana Cloud through Alloy; api#58)
 #   Optional: MAIL_REDIRECT_TO MAIL_ALLOWLIST MAIL_DELIVER_TO_ANYONE
 #             ACME_CA       another ACME server for Caddy, e.g. Let's Encrypt's staging endpoint for
 #                           rebuild drills (record 0003)
@@ -101,12 +103,17 @@ switch_to() {
   local slot="$1" caddyfile="$APP/caddy/Caddyfile" live_config=""
   log "Switching Caddy to $slot"
   {
-    if [ -n "$(state ACME_CA)" ]; then
-      printf '{\n\tacme_ca %s\n}\n\n' "$(state ACME_CA)"
-    fi
+    # Global options: Caddy's own metrics (api#58), and another ACME server for rebuild drills.
+    printf '{\n\tmetrics\n'
+    [ -z "$(state ACME_CA)" ] || printf '\tacme_ca %s\n' "$(state ACME_CA)"
+    printf '}\n\n'
     printf '%s {\n' "$(state API_HOST)"
     [ "$(state TLS_INTERNAL)" != 1 ] || printf '\ttls internal\n'
-    printf '\treverse_proxy %s:3000\n}\n' "$slot"
+    printf '\treverse_proxy %s:3000\n}\n\n' "$slot"
+    # Two internal ports for Alloy (api#58). Neither is published, so they're reachable only on the
+    # chaosdesk network: Caddy's metrics, and the live slot's metrics server.
+    printf ':2020 {\n\tmetrics\n}\n\n'
+    printf ':9394 {\n\treverse_proxy %s:9394\n}\n' "$slot"
   } >"$caddyfile.new"
   chmod 644 "$caddyfile.new"
   mv "$caddyfile.new" "$caddyfile"
@@ -207,10 +214,12 @@ fi
 # --- Inputs -------------------------------------------------------------------------------------
 
 [ ! -t 0 ] || die "the inputs must come on stdin"
+alloy_inputs=(GRAFANA_CLOUD_PROMETHEUS_URL GRAFANA_CLOUD_PROMETHEUS_USER GRAFANA_CLOUD_API_TOKEN MONITORING_ENVIRONMENT)
 backup_inputs=(BACKUP_S3_ENDPOINT BACKUP_S3_REGION BACKUP_S3_BUCKET BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_SECRET_ACCESS_KEY
   BACKUP_AGE_RECIPIENT)
 required=(OWNER_PASSWORD APP_PASSWORD ADMIN_PASSWORD SECRET_KEY_BASE RESEND_API_KEY RAILS_INBOUND_EMAIL_PASSWORD
-  ALLOWED_ORIGINS MAIL_FROM APP_URL API_HOST MAIL_DOMAIN INBOUND_DOMAIN "${backup_inputs[@]}")
+  ALLOWED_ORIGINS MAIL_FROM APP_URL API_HOST MAIL_DOMAIN INBOUND_DOMAIN "${backup_inputs[@]}"
+  MONITOR_PASSWORD "${alloy_inputs[@]}")
 optional=(MAIL_REDIRECT_TO MAIL_ALLOWLIST MAIL_DELIVER_TO_ANYONE ACME_CA TLS_INTERNAL)
 declare -A input=()
 while IFS= read -r line || [ -n "$line" ]; do
@@ -233,8 +242,11 @@ done
 # by default (age1pq1..., about 2,000 characters), which the servers' age 1.1.1 can't encrypt to.
 [[ "${input[BACKUP_AGE_RECIPIENT]}" =~ ^age1[a-z0-9]{58}$ ]] ||
   die "BACKUP_AGE_RECIPIENT must be a classic age public key (age1 and 58 more characters; age-keygen -pq=false)"
+[[ "${input[GRAFANA_CLOUD_PROMETHEUS_URL]}" == https://* ]] || die "GRAFANA_CLOUD_PROMETHEUS_URL must start with https://"
+[[ "${input[GRAFANA_CLOUD_PROMETHEUS_USER]}" =~ ^[0-9]+$ ]] || die "GRAFANA_CLOUD_PROMETHEUS_USER must be Grafana Cloud's numeric user"
+[[ "${input[MONITORING_ENVIRONMENT]}" =~ ^[a-z]+$ ]] || die "MONITORING_ENVIRONMENT must be lowercase letters, e.g. staging"
 # The passwords go inside database URLs, so only letters and digits (openssl rand -hex makes these).
-for key in OWNER_PASSWORD APP_PASSWORD ADMIN_PASSWORD; do
+for key in OWNER_PASSWORD APP_PASSWORD ADMIN_PASSWORD MONITOR_PASSWORD; do
   [[ "${input[$key]}" =~ ^[A-Za-z0-9]+$ ]] || die "$key must be letters and digits only"
 done
 
@@ -276,6 +288,17 @@ for key in "${backup_inputs[@]}"; do
   printf '%s=%s\n' "$key" "${input[$key]}"
 done >"$ENV_DIR/backup.env.new"
 mv "$ENV_DIR/backup.env.new" "$ENV_DIR/backup.env"
+
+# Only what Alloy needs (api#58): Grafana Cloud, the Postgres exporter's connection as the
+# monitoring role, and the env label.
+{
+  for key in "${alloy_inputs[@]}"; do
+    printf '%s=%s\n' "$key" "${input[$key]}"
+  done
+  printf 'POSTGRES_MONITOR_DSN=postgresql://chaosdesk_monitor:%s@postgres:5432/%s?sslmode=disable\n' \
+    "${input[MONITOR_PASSWORD]}" "$DATABASE"
+} >"$ENV_DIR/alloy.env.new"
+mv "$ENV_DIR/alloy.env.new" "$ENV_DIR/alloy.env"
 umask 022
 
 # Caddy's site settings, for this deploy and any later rollback.
@@ -305,8 +328,8 @@ trap 'rm -f "$bootstrap_env"' EXIT
   umask 077
   {
     printf 'PGHOST=postgres\nPGPASSWORD=%s\n' "$superuser_password"
-    printf 'OWNER_PASSWORD=%s\nAPP_PASSWORD=%s\nADMIN_PASSWORD=%s\n' \
-      "${input[OWNER_PASSWORD]}" "${input[APP_PASSWORD]}" "${input[ADMIN_PASSWORD]}"
+    printf 'OWNER_PASSWORD=%s\nAPP_PASSWORD=%s\nADMIN_PASSWORD=%s\nMONITOR_PASSWORD=%s\n' \
+      "${input[OWNER_PASSWORD]}" "${input[APP_PASSWORD]}" "${input[ADMIN_PASSWORD]}" "${input[MONITOR_PASSWORD]}"
   } >"$bootstrap_env"
 )
 docker run --rm --network chaosdesk --env-file "$bootstrap_env" "$IMAGE" bin/db-bootstrap "$DATABASE"
@@ -364,6 +387,27 @@ if [ -n "$live" ]; then
   log "Draining $live for ${DRAIN_SECONDS}s, then stopping it"
   sleep "$DRAIN_SECONDS"
   compose stop "$live"
+fi
+
+# --- Alloy (api#58; record 0010) ----------------------------------------------------------------
+# Its own Compose project, like Postgres. After the app's switch, so a monitoring problem never
+# stops a deploy, but it still fails this run so it's seen. Recreated only when its files or
+# settings changed, so an ordinary deploy doesn't interrupt the metrics.
+
+ALLOY="$ROOT/alloy"
+alloy_compose() { docker compose -f "$ALLOY/compose.yaml" "$@"; }
+log "Checking Alloy"
+install -m 644 "$HERE/alloy/compose.yaml" "$ALLOY/compose.yaml"
+# Moved into place, so Alloy never reads half a file (its folder is mounted, not the file).
+install -m 644 "$HERE/alloy/config.alloy" "$ALLOY/config.alloy.new"
+mv "$ALLOY/config.alloy.new" "$ALLOY/config.alloy"
+alloy_applied="$(cat "$ALLOY/compose.yaml" "$ALLOY/config.alloy" "$ENV_DIR/alloy.env" | sha256sum | cut -d' ' -f1)"
+if [ "$(cat "$ALLOY/.applied" 2>/dev/null)" != "$alloy_applied" ] ||
+  [ -z "$(alloy_compose ps -q --status running alloy)" ]; then
+  alloy_compose up -d --force-recreate --wait --wait-timeout 60 >/dev/null ||
+    die "${TAG:0:7} is deployed to $target, but Alloy didn't start (docker compose -f $ALLOY/compose.yaml logs alloy)"
+  (umask 077 && printf '%s\n' "$alloy_applied" >"$ALLOY/.applied")
+  log "Alloy started with the current settings"
 fi
 
 clean_images
