@@ -65,8 +65,9 @@ class TicketsController < ApplicationController
 
   private
     # Under the tenant, so another company's user isn't found, exactly like a missing one: one
-    # answer for both.
+    # answer for both. Active people only: someone with a pending invitation can't be assigned
+    # (api#57).
     def someone_in_company?(id)
-      User.exists?(id: id)
+      User.active.exists?(id: id)
     end
 end

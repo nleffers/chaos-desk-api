@@ -144,6 +144,24 @@ RSpec.describe "Sessions", type: :request do
     end
   end
 
+  describe "a pending user (api#57)" do
+    # Refused for being pending, not for a wrong password: this one has a password it knows.
+    it "can't sign in until the invitation is accepted, with the usual answer and a bcrypt check" do
+      cat = create_pending_user!(company: acme, email_address: "cat@acme.test")
+      Tenant.switch!(acme.id)
+      User.find(cat.id).update!(password: "cat's password")
+      Tenant.switch!(nil)
+      sign_in(email_address: "nobody@acme.test", password: "a guess")
+      unknown = [ response.status, response.parsed_body ]
+      expect(BCrypt::Password).to receive(:new).and_call_original
+
+      sign_in(email_address: "cat@acme.test", password: "cat's password")
+
+      expect([ response.status, response.parsed_body ]).to eq unknown
+      expect(Session.count).to eq 0
+    end
+  end
+
   describe "rate limits" do
     # rate_limit keeps the store it was given when the controller loaded, which in test is the
     # null store (it never counts). Route that store's increments to a fresh memory store.

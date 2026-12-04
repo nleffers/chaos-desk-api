@@ -11,8 +11,14 @@ Rails.application.routes.draw do
     # An agent's reply (api#54).
     resources :messages, only: :create
   end
-  # The company's people, for the assignee picker (api#56).
+  # The company's active people, for the assignee picker (api#56).
   resources :users, only: :index
+  # Invitations, admins only (api#57): the pending ones, invite, resend a fresh link, cancel.
+  resources :invitations, only: %i[ index create destroy ] do
+    post :resend, on: :member
+  end
+  # Accepting an invitation with its emailed token and a new password (api#57).
+  resource :invitation_acceptance, only: :create
   # Define your application routes per the DSL in https://guides.rubyonrails.org/routing.html
 
   # Reveal health status on /up that returns 200 if the app boots with no exceptions, otherwise 500.
