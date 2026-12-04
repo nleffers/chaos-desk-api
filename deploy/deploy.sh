@@ -12,6 +12,8 @@
 #             RAILS_INBOUND_EMAIL_PASSWORD (Action Mailbox's relay ingress; api#52)
 #             ALLOWED_ORIGINS MAIL_FROM APP_URL API_HOST
 #             MAIL_DOMAIN INBOUND_DOMAIN (where replies are sent from and answered to; api#54)
+#             BACKUP_S3_ENDPOINT BACKUP_S3_REGION BACKUP_S3_BUCKET BACKUP_S3_ACCESS_KEY_ID
+#             BACKUP_S3_SECRET_ACCESS_KEY BACKUP_AGE_RECIPIENT (the nightly backup; backup.sh, api#55)
 #   Optional: MAIL_REDIRECT_TO MAIL_ALLOWLIST MAIL_DELIVER_TO_ANYONE
 #             ACME_CA       another ACME server for Caddy, e.g. Let's Encrypt's staging endpoint for
 #                           rebuild drills (record 0003)
@@ -205,8 +207,10 @@ fi
 # --- Inputs -------------------------------------------------------------------------------------
 
 [ ! -t 0 ] || die "the inputs must come on stdin"
+backup_inputs=(BACKUP_S3_ENDPOINT BACKUP_S3_REGION BACKUP_S3_BUCKET BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_SECRET_ACCESS_KEY
+  BACKUP_AGE_RECIPIENT)
 required=(OWNER_PASSWORD APP_PASSWORD ADMIN_PASSWORD SECRET_KEY_BASE RESEND_API_KEY RAILS_INBOUND_EMAIL_PASSWORD
-  ALLOWED_ORIGINS MAIL_FROM APP_URL API_HOST MAIL_DOMAIN INBOUND_DOMAIN)
+  ALLOWED_ORIGINS MAIL_FROM APP_URL API_HOST MAIL_DOMAIN INBOUND_DOMAIN "${backup_inputs[@]}")
 optional=(MAIL_REDIRECT_TO MAIL_ALLOWLIST MAIL_DELIVER_TO_ANYONE ACME_CA TLS_INTERNAL)
 declare -A input=()
 while IFS= read -r line || [ -n "$line" ]; do
@@ -223,6 +227,12 @@ done
 for key in "${required[@]}"; do
   [ -n "${input[$key]:-}" ] || die "missing input: $key"
 done
+# Caught here rather than at 03:30 the next night, when the backup would fail on them.
+[[ "${input[BACKUP_S3_ENDPOINT]}" == https://* ]] || die "BACKUP_S3_ENDPOINT must start with https://"
+# A classic X25519 key: "age1" and 58 more characters. age 1.4's age-keygen makes a post-quantum key
+# by default (age1pq1..., about 2,000 characters), which the servers' age 1.1.1 can't encrypt to.
+[[ "${input[BACKUP_AGE_RECIPIENT]}" =~ ^age1[a-z0-9]{58}$ ]] ||
+  die "BACKUP_AGE_RECIPIENT must be a classic age public key (age1 and 58 more characters; age-keygen -pq=false)"
 # The passwords go inside database URLs, so only letters and digits (openssl rand -hex makes these).
 for key in OWNER_PASSWORD APP_PASSWORD ADMIN_PASSWORD; do
   [[ "${input[$key]}" =~ ^[A-Za-z0-9]+$ ]] || die "$key must be letters and digits only"
@@ -260,6 +270,12 @@ mv "$ENV_DIR/.env.app.new" "$ENV_DIR/.env.app"
   plain_settings
 } >"$ENV_DIR/.env.migrate.new"
 mv "$ENV_DIR/.env.migrate.new" "$ENV_DIR/.env.migrate"
+
+# Only what backup.sh needs (api#55), read by it alone: no container gets this file.
+for key in "${backup_inputs[@]}"; do
+  printf '%s=%s\n' "$key" "${input[$key]}"
+done >"$ENV_DIR/backup.env.new"
+mv "$ENV_DIR/backup.env.new" "$ENV_DIR/backup.env"
 umask 022
 
 # Caddy's site settings, for this deploy and any later rollback.
