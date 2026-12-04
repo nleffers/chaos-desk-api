@@ -28,6 +28,16 @@ CREATE FUNCTION public.inbound_lookup_company_by_handle(p_handle text) RETURNS b
 
 
 --
+-- Name: inbound_lookup_company_by_reply_token(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.inbound_lookup_company_by_reply_token(p_token text) RETURNS bigint
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$ SELECT company_id FROM tickets WHERE reply_token = p_token $$;
+
+
+--
 -- Name: sign_in_lookup_by_email(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -287,6 +297,7 @@ CREATE TABLE public.messages (
     updated_at timestamp(6) without time zone NOT NULL,
     customer_id bigint,
     user_id bigint,
+    email_message_id character varying,
     CONSTRAINT messages_one_author CHECK ((num_nonnulls(customer_id, user_id) = 1))
 );
 
@@ -872,7 +883,8 @@ CREATE TABLE public.tickets (
     subject character varying NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    customer_id bigint NOT NULL
+    customer_id bigint NOT NULL,
+    reply_token character varying
 );
 
 
@@ -1678,6 +1690,13 @@ CREATE UNIQUE INDEX index_tickets_on_company_id_and_id ON public.tickets USING b
 
 
 --
+-- Name: index_tickets_on_reply_token; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_tickets_on_reply_token ON public.tickets USING btree (reply_token);
+
+
+--
 -- Name: index_users_on_company_id_and_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1915,6 +1934,9 @@ CREATE POLICY users_tenant_isolation ON public.users USING ((company_id = (NULLI
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261204062522'),
+('20261204062521'),
+('20261204062520'),
 ('20261203142615'),
 ('20261203142555'),
 ('20261203142554'),

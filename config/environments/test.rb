@@ -50,6 +50,11 @@ Rails.application.configure do
   config.x.mail_from = "ChaosDesk <no-reply@chaosdesk-mail.example.test>"
   config.x.app_url = "https://chaosdesk-app.example.test"
 
+  # Replies (api#54): sent from <handle>@ the mail domain, answered to reply+<token>@ the inbound
+  # domain (made up, like the rest).
+  config.x.mail_domain = "chaosdesk-mail.example.test"
+  config.x.inbound_domain = "in.example.test"
+
   # RecipientRedirect isn't registered in test; its spec calls it directly with these.
   config.x.mail_redirect_to = "staging-inbox@example.test"
   config.x.mail_allowlist = [ "allowed@example.test", "@team.example.test" ]

@@ -1,6 +1,6 @@
 # 0004: Domains and origins
 
-Status: accepted, Nov 26, 2026; updated Nov 27, Nov 30, Dec 1, Dec 2 and Dec 3.
+Status: accepted, Nov 26, 2026; updated Nov 27, Nov 30, Dec 1, Dec 2 and Dec 3 (three times).
 
 ## Context
 
@@ -64,12 +64,26 @@ Confirmed in api#51 (Dec 3):
 - The ingress is on in every environment. In production config, which staging also runs, it came on with api#52 (Dec 3), together with its required password and the storage volume the web and job containers share (Week 2 decision E; record 0002).
 - Email Routing (Dec 3, api#52) is on for the zone. Cloudflare's three MX records and its SPF record are on the apex `nleffers.dev` and on both `-in.` subdomains; turning it on added the apex's too. Subaddressing is on. Each subdomain has one rule, `support@`, sent to its environment's Email Worker (`chaosdesk-email-worker-staging` and `-production`). The apex has no rules, so nothing there is received. Cloudflare reported SPF, DKIM, DMARC and ARC passing on a Gmail test, and logged the Worker's throw as a temporary error.
 
+Confirmed in api#54 (Dec 3):
+
+- **An agent's reply** (`POST /tickets/:id/messages`) is saved, then emailed with `deliver_later`:
+  - **From** `"<Company name>" <handle@<mail domain>>` (staging `staging-chaosdesk-mail.`), never the company's own address, since only our domain has SPF and DKIM for Resend. The display name is built by Action Mailer's `email_address_with_name`, so quotes and commas in a company name stay in one name.
+  - **Reply-To** `reply+<token>@<inbound domain>`. The token is random and stored on the ticket (record 0001, api#54).
+  - **Threading:** the app sets each reply's Message-ID on the mail domain and stores it, with every inbound email's Message-ID, on the message. In-Reply-To and References follow RFC 5322 §3.6.4: In-Reply-To is the latest earlier email on the ticket, References the earlier ones (the first and the latest 19 in a long conversation). The subject gets one `Re:`, as Resend's threading guide and Gmail both expect.
+  - A text part and an HTML part; the HTML is escaped, with `<br>` for line breaks.
+- **The domains are settings:** `MAIL_DOMAIN` and `INBOUND_DOMAIN` (record 0002).
+- **The inbound domain is now checked.** `support+` and `reply+` addresses count only on `INBOUND_DOMAIN`; anything else is dropped like any unknown address.
+- **A customer's answer** to `reply+<token>@` goes to `ReplyMailbox`, which adds it to the token's ticket in that ticket's company. An altered or made-up token names no ticket and is dropped. An answer from someone other than the ticket's customer (a forwarded thread) still lands, from a customer found or created by its From address. Quoted history in the answer is kept as is.
+- **Email Routing needs a `reply@` rule** on each `-in.` subdomain, to the same Worker as `support@`. With subaddressing on, a rule for `user@` also catches `user+detail@` (Cloudflare's docs). Nick added both on Dec 3. Checked the same night: Gmail test emails to `reply+test@` at both `-in.` subdomains went to `chaosdesk-email-worker-staging` and `-production`, with SPF, DKIM, DMARC and ARC passing, and the Worker's expected temporary error while no API answers.
+- **Staging's `RecipientRedirect`** rewrites only To, Cc and Bcc, so a redirected reply keeps its Reply-To.
+- **Checked only on a real send (waiting for staging):** whether Resend keeps the app's Message-ID (its docs are silent), and whether it accepts a Reply-To on the inbound domain. Routing an answer back doesn't depend on either: it uses the token.
+
 ## Proposed details
 
 To confirm while building:
 
 - Replaced by "Confirmed in api#51" above for the address format (`support+<handle>@in.`, not `acme@in.`). Inbound mail: its own subdomain for the MX record, per environment (staging: staging-in.). Companies forward their support address to one on it (for example acme@in.), and replies come back to generated addresses (`reply+<token>@in.`), so Email Routing uses a catch-all rule that sends everything to the Worker. Check that Email Routing supports subdomains in its current form.
-- Outbound mail: sent from your domain (staging: staging-mail.), never as the company's own address: for example `"Acme Support" <acme@mail.>`, with Reply-To set to the reply address. SPF and DKIM on the sending subdomain, DMARC on the root domain. DMARC starts at p=none (added Nov 27, with no reporting address yet; Cloudflare's DMARC Management can supply one), then moves to quarantine and reject once reports show mail passing SPF and DKIM; going straight to reject can silently drop your own mail during setup.
+- Replaced by "Confirmed in api#54" above for the sender and Reply-To. Outbound mail: sent from your domain (staging: staging-mail.), never as the company's own address: for example `"Acme Support" <acme@mail.>`, with Reply-To set to the reply address. SPF and DKIM on the sending subdomain, DMARC on the root domain. DMARC starts at p=none (added Nov 27, with no reporting address yet; Cloudflare's DMARC Management can supply one), then moves to quarantine and reject once reports show mail passing SPF and DKIM; going straight to reject can silently drop your own mail during setup.
 - Staging never emails real customers: an Action Mailer interceptor in staging drops or redirects any recipient not on an allowlist. The protection lives in code you control and tests cover it, rather than in a provider feature; Resend's test addresses serve automated checks.
 - HSTS on app. and api.. The .dev ending is already preloaded for HTTPS at the browser level, so there's no root-domain preload decision to make.
 

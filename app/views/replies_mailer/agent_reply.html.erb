@@ -1,0 +1,2 @@
+<%# The agent's text, escaped, so anything that looks like HTML is shown as typed. Each line break becomes a <br>. %>
+<p><%= safe_join(@body.split("\n", -1), tag.br) %></p>

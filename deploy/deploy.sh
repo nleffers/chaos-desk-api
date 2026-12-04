@@ -11,6 +11,7 @@
 #   Required: OWNER_PASSWORD APP_PASSWORD ADMIN_PASSWORD SECRET_KEY_BASE RESEND_API_KEY
 #             RAILS_INBOUND_EMAIL_PASSWORD (Action Mailbox's relay ingress; api#52)
 #             ALLOWED_ORIGINS MAIL_FROM APP_URL API_HOST
+#             MAIL_DOMAIN INBOUND_DOMAIN (where replies are sent from and answered to; api#54)
 #   Optional: MAIL_REDIRECT_TO MAIL_ALLOWLIST MAIL_DELIVER_TO_ANYONE
 #             ACME_CA       another ACME server for Caddy, e.g. Let's Encrypt's staging endpoint for
 #                           rebuild drills (record 0003)
@@ -205,7 +206,7 @@ fi
 
 [ ! -t 0 ] || die "the inputs must come on stdin"
 required=(OWNER_PASSWORD APP_PASSWORD ADMIN_PASSWORD SECRET_KEY_BASE RESEND_API_KEY RAILS_INBOUND_EMAIL_PASSWORD
-  ALLOWED_ORIGINS MAIL_FROM APP_URL API_HOST)
+  ALLOWED_ORIGINS MAIL_FROM APP_URL API_HOST MAIL_DOMAIN INBOUND_DOMAIN)
 optional=(MAIL_REDIRECT_TO MAIL_ALLOWLIST MAIL_DELIVER_TO_ANYONE ACME_CA TLS_INTERNAL)
 declare -A input=()
 while IFS= read -r line || [ -n "$line" ]; do
@@ -237,6 +238,7 @@ umask 077
 db_url() { printf 'postgres://%s:%s@postgres:5432/%s' "$1" "$2" "$DATABASE"; }
 plain_settings() {
   printf 'ALLOWED_ORIGINS=%s\nMAIL_FROM=%s\nAPP_URL=%s\n' "${input[ALLOWED_ORIGINS]}" "${input[MAIL_FROM]}" "${input[APP_URL]}"
+  printf 'MAIL_DOMAIN=%s\nINBOUND_DOMAIN=%s\n' "${input[MAIL_DOMAIN]}" "${input[INBOUND_DOMAIN]}"
 }
 
 {

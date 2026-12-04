@@ -1,6 +1,6 @@
 # 0001: Multi-tenant data isolation
 
-Status: accepted, Nov 26, 2026; updated Nov 27, Nov 29, Dec 1 and Dec 3.
+Status: accepted, Nov 26, 2026; updated Nov 27, Nov 29, Dec 1 and Dec 3 (twice).
 
 ## Context
 
@@ -74,6 +74,11 @@ Confirmed in api#51 (Dec 3):
 - `SupportMailbox` sets the tenant with `Tenant.switch!` after the lookup, creates the customer, ticket and message in one transaction, and clears the tenant in an `ensure` before `process` returns. That order matters: Action Mailbox marks the email delivered after `process`, and that update queues the incineration job. A tenant still set then would ride along with the job, the job would fail to load its company 30 days later, and it would be quietly discarded (its `discard_on ActiveRecord::RecordNotFound` matches `TenantNotFound`'s cause), leaving the raw email undeleted.
 - Action Mailbox's `RoutingJob` and `IncinerationJob` inherit `ActiveJob::Base`, not `ApplicationJob`, so `config/initializers/action_mailbox.rb` gives them `DropsCarriedTenant` too. Each safeguard has its own spec, and each spec fails without its safeguard (checked Dec 3).
 - Action Mailbox's and Active Storage's tables have no `company_id` and no RLS: an inbound email belongs to no company until the mailbox reads it. Raw emails from every company sit in one table and on one disk, reachable by the app role, read only by the mailbox, and deleted after 30 days. Active Storage's file-serving routes are off (`config.active_storage.draw_routes = false`), so nothing serves them over HTTP.
+
+Confirmed in api#54 (Dec 3):
+
+- A reply address, `reply+<token>@` on the inbound domain, names a ticket by a token stored in `tickets.reply_token`: 25 random lowercase letters and digits (about 129 bits), with a unique index. It's set when an agent first replies, under a row lock, so two agents replying at once keep the same token. Nick chose a stored token over a signed one (an HMAC keyed from `SECRET_KEY_BASE`), because rotating that secret would break the reply address in every email already sent and quietly drop customers' answers.
+- The reply lookup is `inbound_lookup_company_by_reply_token(text)`, with the same hardening as the others. It returns only the ticket's company ID; `ReplyMailbox` then sets that tenant and finds the ticket by its token under RLS, like any other query, and clears the tenant in an `ensure`, as `SupportMailbox` does.
 
 ## Consequences
 
