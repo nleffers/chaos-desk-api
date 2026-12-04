@@ -1,6 +1,6 @@
 # 0001: Multi-tenant data isolation
 
-Status: accepted, Nov 26, 2026; updated Nov 27, Nov 29, Dec 1 and Dec 3 (twice).
+Status: accepted, Nov 26, 2026; updated Nov 27, Nov 29, Dec 1, Dec 3 (twice) and Dec 4.
 
 ## Context
 
@@ -79,6 +79,12 @@ Confirmed in api#54 (Dec 3):
 
 - A reply address, `reply+<token>@` on the inbound domain, names a ticket by a token stored in `tickets.reply_token`: 25 random lowercase letters and digits (about 129 bits), with a unique index. It's set when an agent first replies, under a row lock, so two agents replying at once keep the same token. Nick chose a stored token over a signed one (an HMAC keyed from `SECRET_KEY_BASE`), because rotating that secret would break the reply address in every email already sent and quietly drop customers' answers.
 - The reply lookup is `inbound_lookup_company_by_reply_token(text)`, with the same hardening as the others. It returns only the ticket's company ID; `ReplyMailbox` then sets that tenant and finds the ticket by its token under RLS, like any other query, and clears the tenant in an `ensure`, as `SupportMailbox` does.
+
+Confirmed in api#56 (Dec 4):
+
+- A ticket's assignee is a user in its own company, through the composite key `(company_id, assignee_id)` → `users(company_id, id)`, added unvalidated, then indexed concurrently and validated. The key refuses another company's user even when the app's checks are skipped. The API answers an assignee who isn't in the company with the same 422 whether they're missing or in another company, so other companies' user IDs are never confirmed.
+- **Unassigning clears the column, never the association.** Setting `ticket.assignee = nil` clears every column of the composite key, `company_id` included (checked Dec 4 on a throwaway database; the save then fails). `assignee_id = nil` leaves the ticket in its company. The model has a comment, and a spec fails if the controller uses the association.
+- A ticket's status (open, pending, closed) is checked by the model's enum, not a database constraint, for the same reason as `users.role` above. The column is NOT NULL with the constant default `'open'`, which Postgres stores in the table's metadata, so adding it didn't rewrite the table.
 
 ## Consequences
 

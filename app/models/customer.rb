@@ -12,4 +12,17 @@ class Customer < ApplicationRecord
   # A friendly error for the common case. The unique (company_id, email_address) index is the real
   # guard, since two requests can both pass this check.
   validates_uniqueness_to_tenant :email_address
+
+  # The current company's customer with this address, created if new (api#51, api#56). Call inside
+  # the company's tenant. The name is used the first time only; an existing customer's isn't
+  # overwritten. If two requests create the same new customer at once, the unique (company_id,
+  # email_address) index refuses the second insert, so look the first one up; the savepoint keeps
+  # that refusal from aborting the caller's transaction.
+  def self.find_or_create_for!(email_address, name: nil)
+    transaction(requires_new: true) do
+      find_or_create_by!(email_address: email_address) { |customer| customer.name = name.presence }
+    end
+  rescue ActiveRecord::RecordNotUnique
+    find_by!(email_address: email_address)
+  end
 end

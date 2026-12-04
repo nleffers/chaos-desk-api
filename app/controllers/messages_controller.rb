@@ -15,25 +15,8 @@ class MessagesController < ApplicationController
       ticket.ensure_reply_token!
       message.save!
     end
-    send_reply(ticket, message, references)
+    RepliesMailer.agent_reply(**RepliesMailer.message_values(Current.company, ticket, message), references: references).deliver_later
 
     render json: { message: message_json(message) }, status: :created
   end
-
-  private
-    # Plain values, not records: the mail job runs with no tenant set, and RLS would hide a record
-    # it tried to reload (MailDeliveryJob).
-    def send_reply(ticket, message, references)
-      RepliesMailer.agent_reply(
-        customer_email_address: ticket.customer.email_address,
-        customer_name: ticket.customer.name,
-        company_name: Current.company.name,
-        company_handle: Current.company.handle,
-        reply_token: ticket.reply_token,
-        subject: ticket.subject,
-        body: message.body,
-        message_id: message.email_message_id,
-        references: references
-      ).deliver_later
-    end
 end

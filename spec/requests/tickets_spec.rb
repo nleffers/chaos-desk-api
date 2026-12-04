@@ -35,19 +35,24 @@ RSpec.describe "Tickets", type: :request do
     expect(response.parsed_body).to eq("tickets" => [])
   end
 
-  it "returns only the signed-in company's tickets, newest first, with id, subject, created_at and customer" do
+  it "returns only the signed-in company's tickets, newest first, with their customer, status and assignee" do
     zoe = create_customer!(company: acme, email_address: "zoe@example.test", name: "Zoë Customer")
     older = create_ticket!(company: acme, subject: "Printer on fire", customer: zoe)
     newer = create_ticket!(company: acme, subject: "Password reset", customer: zoe)
     create_ticket!(company: globex, subject: "Globex's ticket")
+    Tenant.switch!(acme.id)
+    Ticket.find(older.id).update!(status: "pending", assignee_id: ann.id)
+    Tenant.switch!(nil)
     sign_in
 
     get "/tickets"
 
     customer = { "id" => zoe.id, "name" => "Zoë Customer", "email_address" => "zoe@example.test" }
     expect(response.parsed_body["tickets"]).to eq([
-      { "id" => newer.id, "subject" => "Password reset", "created_at" => newer.created_at.as_json, "customer" => customer },
-      { "id" => older.id, "subject" => "Printer on fire", "created_at" => older.created_at.as_json, "customer" => customer }
+      { "id" => newer.id, "subject" => "Password reset", "status" => "open", "created_at" => newer.created_at.as_json,
+        "customer" => customer, "assignee" => nil },
+      { "id" => older.id, "subject" => "Printer on fire", "status" => "pending", "created_at" => older.created_at.as_json,
+        "customer" => customer, "assignee" => { "id" => ann.id, "email_address" => "ann@acme.test" } }
     ])
   end
 

@@ -1,6 +1,6 @@
 # 0004: Domains and origins
 
-Status: accepted, Nov 26, 2026; updated Nov 27, Nov 30, Dec 1, Dec 2 and Dec 3 (three times).
+Status: accepted, Nov 26, 2026; updated Nov 27, Nov 30, Dec 1, Dec 2, Dec 3 (three times) and Dec 4.
 
 ## Context
 
@@ -77,6 +77,11 @@ Confirmed in api#54 (Dec 3):
 - **Email Routing needs a `reply@` rule** on each `-in.` subdomain, to the same Worker as `support@`. With subaddressing on, a rule for `user@` also catches `user+detail@` (Cloudflare's docs). Nick added both on Dec 3. Checked the same night: Gmail test emails to `reply+test@` at both `-in.` subdomains went to `chaosdesk-email-worker-staging` and `-production`, with SPF, DKIM, DMARC and ARC passing, and the Worker's expected temporary error while no API answers.
 - **Staging's `RecipientRedirect`** rewrites only To, Cc and Bcc, so a redirected reply keeps its Reply-To.
 - **Checked only on a real send (waiting for staging):** whether Resend keeps the app's Message-ID (its docs are silent), and whether it accepts a Reply-To on the inbound domain. Routing an answer back doesn't depend on either: it uses the token.
+
+Confirmed in api#56 (Dec 4):
+
+- **A ticket an agent opens** (`POST /tickets`) emails its first message to the customer, like a reply: the same From and Reply-To, with the ticket's new reply token, and its own Message-ID. It keeps its own subject (no `Re:`) and has no In-Reply-To or References, since there's nothing earlier to thread under. It's `RepliesMailer#new_ticket`, with the same text and HTML as a reply.
+- **A customer's answer sets the ticket back to open** (Week 2 decision I).
 
 ## Proposed details
 

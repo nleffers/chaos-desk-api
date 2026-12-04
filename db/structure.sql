@@ -884,7 +884,9 @@ CREATE TABLE public.tickets (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     customer_id bigint NOT NULL,
-    reply_token character varying
+    reply_token character varying,
+    status character varying DEFAULT 'open'::character varying NOT NULL,
+    assignee_id bigint
 );
 
 
@@ -1676,6 +1678,13 @@ CREATE INDEX index_solid_queue_semaphores_on_key_and_value ON public.solid_queue
 
 
 --
+-- Name: index_tickets_on_company_id_and_assignee_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_tickets_on_company_id_and_assignee_id ON public.tickets USING btree (company_id, assignee_id);
+
+
+--
 -- Name: index_tickets_on_company_id_and_customer_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1724,6 +1733,14 @@ ALTER TABLE ONLY public.solid_queue_recurring_executions
 
 ALTER TABLE ONLY public.solid_queue_failed_executions
     ADD CONSTRAINT fk_rails_39bbc7a631 FOREIGN KEY (job_id) REFERENCES public.solid_queue_jobs(id) ON DELETE CASCADE;
+
+
+--
+-- Name: tickets fk_rails_3d9a3be771; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tickets
+    ADD CONSTRAINT fk_rails_3d9a3be771 FOREIGN KEY (company_id, assignee_id) REFERENCES public.users(company_id, id);
 
 
 --
@@ -1934,6 +1951,9 @@ CREATE POLICY users_tenant_isolation ON public.users USING ((company_id = (NULLI
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261204081728'),
+('20261204081727'),
+('20261204081726'),
 ('20261204062522'),
 ('20261204062521'),
 ('20261204062520'),
