@@ -29,6 +29,16 @@ RSpec.describe RecipientRedirect do
     expect(mail.header["X-Original-To"].value).to eq "pat@customer.example, allowed@example.test, boss@customer.example"
   end
 
+  it "keeps an agent reply's Reply-To, so the redirected copy still answers to the ticket (api#54)" do
+    mail = message(to: "pat@customer.example", subject: "Re: Printer on fire")
+    mail.reply_to = "reply+abc123@in.example.test"
+
+    described_class.delivering_email(mail)
+
+    expect(mail.to).to eq [ "staging-inbox@example.test" ]
+    expect(mail.reply_to).to eq [ "reply+abc123@in.example.test" ]
+  end
+
   it "doesn't match a domain entry against a longer domain" do
     mail = message(to: "pat@notteam.example.test")
 

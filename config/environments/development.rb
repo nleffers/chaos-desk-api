@@ -49,6 +49,11 @@ Rails.application.configure do
   config.x.mail_from = "ChaosDesk <no-reply@example.test>"
   config.x.app_url = "http://localhost:5173"
 
+  # Replies (api#54): sent from <handle>@ the mail domain, answered to reply+<token>@ the inbound
+  # domain. Made up here; development writes mail to files and never sends.
+  config.x.mail_domain = "mail.example.test"
+  config.x.inbound_domain = "in.example.test"
+
   # Browser origins allowed to call the API: CORS and the Origin check both read this list
   # (records 0004 and 0005). The Vue dev server's fixed port (frontend record 0002:
   # server.port 5173 with strictPort). Exact origins: scheme, host and port, no trailing slash.

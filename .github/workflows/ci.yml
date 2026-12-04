@@ -205,7 +205,7 @@ jobs:
         run: bin/db-bootstrap chaos_desk_api_migrate_check
 
       # Record 0002: the migrate container boots with only .env.migrate (the owner's URL,
-      # ALLOWED_ORIGINS, MAIL_FROM, APP_URL) plus SECRET_KEY_BASE_DUMMY=1, so the real
+      # ALLOWED_ORIGINS, MAIL_FROM, APP_URL, MAIL_DOMAIN, INBOUND_DOMAIN) plus SECRET_KEY_BASE_DUMMY=1, so the real
       # SECRET_KEY_BASE, the Resend key and the admin URL stay out of it. This runs the pushed image
       # that way against an empty database, as on a new server. The deploy script (api#8) must run
       # the same command. Values here are CI-only.
@@ -216,6 +216,8 @@ jobs:
           ALLOWED_ORIGINS=https://ci.example.test
           MAIL_FROM=CI <ci@example.test>
           APP_URL=https://ci.example.test
+          MAIL_DOMAIN=mail.ci.example.test
+          INBOUND_DOMAIN=in.ci.example.test
           EOF
           docker run --rm --network host --env-file .env.migrate -e SECRET_KEY_BASE_DUMMY=1 \
             ghcr.io/nleffers/chaos-desk-api:${{ github.sha }} ./bin/rails db:migrate

@@ -61,6 +61,12 @@ RSpec.describe SupportMailbox, type: :mailbox do
     expect(messages_of(acme).sole).to have_attributes(body: "It is on fire.", customer_id: ticket.customer_id, user_id: nil)
   end
 
+  it "keeps the email's Message-ID, so the first agent reply can thread under it (api#54)" do
+    deliver(message_id: "<first@example.test>")
+
+    expect(messages_of(acme).sole.email_message_id).to eq "first@example.test"
+  end
+
   it "leaves no tenant set afterwards" do
     deliver
 
@@ -140,6 +146,13 @@ RSpec.describe SupportMailbox, type: :mailbox do
       expect(tickets_of(acme) + tickets_of(beta)).to be_empty
       expect(customers_of(acme) + customers_of(beta)).to be_empty
       expect(ActionMailer::Base.deliveries).to be_empty
+    end
+
+    it "drops a support address on another domain (api#54)" do
+      inbound_email = deliver("support+acme@in.elsewhere.test")
+
+      expect(inbound_email).to be_bounced
+      expect(tickets_of(acme)).to be_empty
     end
 
     it "drops mail with no sender" do

@@ -103,6 +103,13 @@ Rails.application.configure do
   config.x.mail_from = ENV.fetch("MAIL_FROM")
   config.x.app_url = ENV.fetch("APP_URL")
 
+  # Replies (api#54): sent from <handle>@MAIL_DOMAIN, answered to reply+<token>@INBOUND_DOMAIN,
+  # which only accepts mail on that domain. Both differ per environment and are required, e.g.
+  # MAIL_DOMAIN=staging-chaosdesk-mail.nleffers.dev
+  # INBOUND_DOMAIN=staging-chaosdesk-in.nleffers.dev
+  config.x.mail_domain = ENV.fetch("MAIL_DOMAIN")
+  config.x.inbound_domain = ENV.fetch("INBOUND_DOMAIN")
+
   # Staging never emails real people: RecipientRedirect sends mail for anyone off the allowlist to
   # MAIL_REDIRECT_TO instead. It's on unless MAIL_DELIVER_TO_ANYONE=true, which only production
   # sets, so a setting forgotten on staging still leaves it protected (record 0004).
