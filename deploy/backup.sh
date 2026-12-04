@@ -101,4 +101,21 @@ if [ "$(date -u +%u)" = 7 ]; then
   upload weekly
 fi
 
+# --- For monitoring ------------------------------------------------------------------------------
+# The time of this success, as a metric file Alloy reads (api#58): Grafana alerts when it gets over
+# a day old. Written to a temporary name and moved, so Alloy never reads half a file. A missing
+# folder (a server set up before api#58) is a warning, not a failed backup.
+
+metrics_dir="$ROOT/metrics"
+if [ -d "$metrics_dir" ]; then
+  {
+    printf '# HELP chaosdesk_backup_last_success_timestamp_seconds When the last backup finished, as a Unix time.\n'
+    printf '# TYPE chaosdesk_backup_last_success_timestamp_seconds gauge\n'
+    printf 'chaosdesk_backup_last_success_timestamp_seconds %s\n' "$(date -u +%s)"
+  } >"$metrics_dir/backup.prom.new"
+  mv "$metrics_dir/backup.prom.new" "$metrics_dir/backup.prom"
+else
+  printf 'Warning: %s is missing, so monitoring will not see this backup; run setup.sh\n' "$metrics_dir" >&2
+fi
+
 log "Backup done."

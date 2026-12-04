@@ -14,6 +14,10 @@ x-web: &web
   # RAILS_INBOUND_EMAIL_PASSWORD and the plain settings. Written by deploy.sh; readable only by the
   # deploy user (record 0002).
   env_file: ../env/.env.app
+  # The metrics server for Alloy (api#58). Like the app's port 3000, it's not published, and Caddy
+  # never routes to it: only containers on the chaosdesk network can reach it.
+  environment:
+    METRICS_PORT: "9394"
   # No published ports: only Caddy and the deploy script reach the app, over plain HTTP on the
   # chaosdesk network. assume_ssl keeps Rails from redirecting that (production.rb).
   networks:

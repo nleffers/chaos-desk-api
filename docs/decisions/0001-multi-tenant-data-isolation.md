@@ -86,6 +86,11 @@ Confirmed in api#56 (Dec 4):
 - **Unassigning clears the column, never the association.** Setting `ticket.assignee = nil` clears every column of the composite key, `company_id` included (checked Dec 4 on a throwaway database; the save then fails). `assignee_id = nil` leaves the ticket in its company. The model has a comment, and a spec fails if the controller uses the association.
 - A ticket's status (open, pending, closed) is checked by the model's enum, not a database constraint, for the same reason as `users.role` above. The column is NOT NULL with the constant default `'open'`, which Postgres stores in the table's metadata, so adding it didn't rewrite the table.
 
+Confirmed in api#58 (Dec 4):
+
+- **A fourth role, `chaosdesk_monitor`,** for monitoring: Grafana Alloy's Postgres exporter connects as it (record 0010). It can log in, isn't a superuser and doesn't bypass RLS, and its only grant is Postgres's built-in `pg_monitor`: statistics views and settings, never table rows. `db/monitor_role.sql` creates it; `bin/db-bootstrap` applies it only when `MONITOR_PASSWORD` is set, which only the servers do, so development and CI don't have it. `db/verify.sql` checks, where it exists, that it can't bypass RLS or read any table in `public`. Checked on a throwaway database: it read `pg_stat_database` and got "permission denied for table users", and `db-verify` failed once a table was granted to it.
+- **The Solid Queue and Action Mailbox tables aren't under RLS,** so Rails' metrics can count waiting jobs and find the last inbound email with no tenant set.
+
 ## Consequences
 
 - Better: for most bugs, a leak needs two separate failures at once, a missed scope and a stale tenant on the connection. One schema and one migration run per deploy. Cross-tenant reads for admin and metrics go through one audited role.

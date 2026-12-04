@@ -37,6 +37,12 @@ plugin :tmp_restart
 # Run the Solid Queue supervisor inside of Puma for single-server deployments.
 plugin :solid_queue if ENV["SOLID_QUEUE_IN_PUMA"]
 
+# The metrics server for Alloy (api#58; config/initializers/metrics.rb), on its own port beside the
+# app's. Only when METRICS_PORT is set: the servers' web slots set it in deploy/app/compose.yaml.
+if ENV["METRICS_PORT"]
+  after_booted { Metrics.start_server(Integer(ENV["METRICS_PORT"])) }
+end
+
 # Specify the PID file. Defaults to tmp/pids/server.pid in development.
 # In other environments, only set the PID file if requested.
 pidfile ENV["PIDFILE"] if ENV["PIDFILE"]
