@@ -16,11 +16,12 @@ class PasswordsController < ApplicationController
   # The same response whether or not the address has an account. The email goes through
   # deliver_later, so a known address returns about as fast as an unknown one. A pending user
   # (api#57) gets nothing, with the same response: they set a password by accepting the invitation.
+  # Nor does a deactivated one (api#59).
   def create
     if (found = SignInLookup.by_email(params[:email_address].to_s))
       Tenant.switch!(found.company_id)
       user = User.find(found.user_id)
-      PasswordsMailer.reset(user.email_address, reset_url(user.password_reset_token)).deliver_later unless user.pending?
+      PasswordsMailer.reset(user.email_address, reset_url(user.password_reset_token)).deliver_later if user.can_sign_in?
     end
     render json: { message: SENT }, status: :accepted
   end
@@ -29,7 +30,8 @@ class PasswordsController < ApplicationController
   # compromised account. It doesn't sign the user in: they sign in with the new password.
   def update
     user = user_for_token(:password_reset, params[:token].to_s)
-    return render json: { error: BAD_TOKEN }, status: :unprocessable_content unless user
+    # A link sent before the user was deactivated (api#59) no longer works.
+    return render json: { error: BAD_TOKEN }, status: :unprocessable_content unless user&.can_sign_in?
 
     # has_secure_password ignores a blank password on update instead of failing, so check here.
     if params[:password].blank?

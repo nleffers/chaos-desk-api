@@ -11,8 +11,14 @@ Rails.application.routes.draw do
     # An agent's reply (api#54).
     resources :messages, only: :create
   end
-  # The company's active people, for the assignee picker (api#56).
-  resources :users, only: :index
+  # The company's people: the active ones for the assignee picker (api#56); admins change roles,
+  # deactivate and reactivate (api#59).
+  resources :users, only: %i[ index update ] do
+    member do
+      post :deactivate
+      post :reactivate
+    end
+  end
   # Invitations, admins only (api#57): the pending ones, invite, resend a fresh link, cancel.
   resources :invitations, only: %i[ index create destroy ] do
     post :resend, on: :member
