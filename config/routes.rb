@@ -18,6 +18,10 @@ Rails.application.routes.draw do
       post :deactivate
       post :reactivate
     end
+    # A user's sessions, for admins (api#60): list, end one, end all.
+    resources :sessions, only: %i[ index destroy ], controller: "user_sessions" do
+      delete "/", action: :destroy_all, on: :collection, as: :all
+    end
   end
   # Invitations, admins only (api#57): the pending ones, invite, resend a fresh link, cancel.
   resources :invitations, only: %i[ index create destroy ] do

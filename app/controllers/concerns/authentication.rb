@@ -7,8 +7,6 @@ module Authentication
 
   # __Host- makes browsers require Secure, path / and no Domain, pinning the cookie to this host.
   COOKIE = "__Host-session".freeze
-  IDLE_TIMEOUT = 2.weeks
-  MAX_LIFETIME = 30.days
   # last_seen_at is written at most this often, not on every request.
   LAST_SEEN_INTERVAL = 1.minute
 
@@ -40,7 +38,8 @@ module Authentication
     def find_session_by_cookie
       id = cookies.signed[COOKIE]
       session = Session.find_by(id: id) if id
-      return unless session && live?(session)
+      # Expiry is enforced here, from the row's timestamps (Session#live?), not by the cookie's.
+      return unless session&.live?
 
       Tenant.switch!(session.company_id)
       # A user deactivated while this request was on its way (api#59). Their sessions are deleted in
@@ -56,22 +55,28 @@ module Authentication
       session
     end
 
-    # Enforced here, from the row's timestamps, not by the cookie's expiry.
-    def live?(session)
-      session.last_seen_at > IDLE_TIMEOUT.ago && session.created_at > MAX_LIFETIME.ago
-    end
-
     def start_new_session_for(user)
       user.sessions.create!(user_agent: request.user_agent, ip_address: request.remote_ip, last_seen_at: Time.current).tap do |session|
         Current.session = session
-        cookies.signed[COOKIE] = { value: session.id, expires: MAX_LIFETIME.from_now, **cookie_options }
+        cookies.signed[COOKIE] = { value: session.id, expires: Session::MAX_LIFETIME.from_now, **cookie_options }
       end
     end
 
     def terminate_session
       Current.session.destroy
       Current.session = nil
-      # Browsers ignore a __Host- cookie without Secure, deletions included, so the same options go here.
+      forget_session_cookie
+    end
+
+    # "Log out everywhere" (api#60): every session the signed-in user has, this one included.
+    def terminate_all_sessions
+      Session.where(company_id: Current.user.company_id, user_id: Current.user.id).delete_all
+      Current.session = nil
+      forget_session_cookie
+    end
+
+    # Browsers ignore a __Host- cookie without Secure, deletions included, so the same options go here.
+    def forget_session_cookie
       cookies.delete(COOKIE, **cookie_options)
     end
 
