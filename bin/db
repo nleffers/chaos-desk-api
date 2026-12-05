@@ -11,7 +11,9 @@ SKIP_TEST_DATABASE=1 DB_USERNAME=chaosdesk_owner DB_PASSWORD="$OWNER_PASSWORD" "
 # A database Rails just created has no grants (they're per database), so reapply them.
 for arg in "$@"; do
   case "$arg" in
-    db:create|db:reset|db:setup)
+    # After migrating or loading the schema too: per-table grants (db/grants.sql, api#61) need the
+    # tables to exist, and structure.sql carries no grants.
+    db:create|db:reset|db:setup|db:migrate|db:schema:load|db:prepare)
       "$(dirname "$0")/db-bootstrap" chaos_desk_api_development
       break
       ;;

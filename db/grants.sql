@@ -24,3 +24,22 @@ GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO chaosdesk_app;
 -- schema before these default privileges exist, so its functions come out executable by PUBLIC.
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO chaosdesk_app;
+
+-- The admin console (api#61; record 0001). The admin role may also end sessions and write the
+-- audit log, and the app role may not touch the audit log at all. Per table, so default
+-- privileges can't say it, and after the blanket grants above, which this narrows. Each table is
+-- checked first: on a fresh database this file runs before the tables exist, so deploy.sh (and
+-- bin/db, and CI's check) run it again after migrating.
+DO $$
+BEGIN
+	IF to_regclass('public.audit_logs') IS NOT NULL THEN
+		REVOKE ALL ON audit_logs FROM chaosdesk_app;
+		REVOKE ALL ON SEQUENCE audit_logs_id_seq FROM chaosdesk_app;
+		GRANT INSERT ON audit_logs TO chaosdesk_admin;
+		GRANT USAGE ON SEQUENCE audit_logs_id_seq TO chaosdesk_admin;
+	END IF;
+	IF to_regclass('public.sessions') IS NOT NULL THEN
+		GRANT DELETE ON sessions TO chaosdesk_admin;
+	END IF;
+END
+$$;

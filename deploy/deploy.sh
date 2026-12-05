@@ -332,8 +332,10 @@ trap 'rm -f "$bootstrap_env"' EXIT
       "${input[OWNER_PASSWORD]}" "${input[APP_PASSWORD]}" "${input[ADMIN_PASSWORD]}" "${input[MONITOR_PASSWORD]}"
   } >"$bootstrap_env"
 )
-docker run --rm --network chaosdesk --env-file "$bootstrap_env" "$IMAGE" bin/db-bootstrap "$DATABASE"
-rm -f "$bootstrap_env"
+bootstrap() {
+  docker run --rm --network chaosdesk --env-file "$bootstrap_env" "$IMAGE" bin/db-bootstrap "$DATABASE"
+}
+bootstrap
 
 # --- Migrations ---------------------------------------------------------------------------------
 # The same command CI's migrate check runs (api#8): only .env.migrate, and a throwaway
@@ -342,6 +344,13 @@ rm -f "$bootstrap_env"
 log "Migrating"
 docker run --rm --network chaosdesk --env-file "$ENV_DIR/.env.migrate" -e SECRET_KEY_BASE_DUMMY=1 \
   "$IMAGE" ./bin/rails db:migrate
+
+# The grants again, now that every table exists (api#61): db/grants.sql's per-table grants skip
+# a table that doesn't exist yet, which on a fresh server is all of them, since its first migrate
+# loads structure.sql, which carries no grants. Then the passwords file goes.
+log "Applying grants to the migrated tables"
+bootstrap
+rm -f "$bootstrap_env"
 
 # --- Blue/green ---------------------------------------------------------------------------------
 # The new image goes to the slot that isn't live. The live one keeps serving until the new one
