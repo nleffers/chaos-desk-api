@@ -43,6 +43,13 @@ module Authentication
       return unless session && live?(session)
 
       Tenant.switch!(session.company_id)
+      # A user deactivated while this request was on its way (api#59). Their sessions are deleted in
+      # the same transaction as the deactivation; this covers a request that found the session
+      # first.
+      unless session.user&.can_sign_in?
+        Tenant.switch!(nil)
+        return
+      end
       if session.last_seen_at < LAST_SEEN_INTERVAL.ago
         session.update_column(:last_seen_at, Time.current)
       end

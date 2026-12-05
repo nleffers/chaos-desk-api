@@ -27,8 +27,9 @@ RSpec.describe "The company's people", type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body).to eq("users" => [
-      { "id" => ann.id, "email_address" => "ann@acme.test", "role" => "admin" },
-      { "id" => bob.id, "email_address" => "bob@acme.test", "role" => "agent" }
+      # deactivated_at (api#59) is always null here: deactivated people aren't listed.
+      { "id" => ann.id, "email_address" => "ann@acme.test", "role" => "admin", "deactivated_at" => nil },
+      { "id" => bob.id, "email_address" => "bob@acme.test", "role" => "agent", "deactivated_at" => nil }
     ])
   end
 end
