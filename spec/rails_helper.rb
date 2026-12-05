@@ -32,15 +32,31 @@ Rails.root.glob('spec/support/**/*.rb').sort_by(&:to_s).each { |f| require f }
 begin
   ActiveRecord::Migration.maintain_test_schema!
   # Still connected as the superuser here: grant the app role, then run the whole suite as it.
+  # The admin role gets what db/grants.sql gives it on the servers (api#61): read everything,
+  # delete sessions, insert into the audit log. The app role is kept off the audit log, as there.
   ActiveRecord::Base.connection.execute(<<~SQL)
     GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO chaosdesk_app;
     GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO chaosdesk_app;
+    GRANT SELECT ON ALL TABLES IN SCHEMA public TO chaosdesk_admin;
+    REVOKE ALL ON audit_logs FROM chaosdesk_app;
+    REVOKE ALL ON SEQUENCE audit_logs_id_seq FROM chaosdesk_app;
+    GRANT INSERT ON audit_logs TO chaosdesk_admin;
+    GRANT USAGE ON SEQUENCE audit_logs_id_seq TO chaosdesk_admin;
+    GRANT DELETE ON sessions TO chaosdesk_admin;
   SQL
   ActiveRecord::Base.establish_connection(
     ActiveRecord::Base.connection_db_config.configuration_hash.merge(username: "chaosdesk_app", password: ENV.fetch("APP_PASSWORD"))
   )
 rescue ActiveRecord::PendingMigrationError => e
   abort e.to_s.strip
+end
+
+# Transactional tests would otherwise open a connection on every writing pool for every example,
+# the admin pool included (api#61; activerecord's test_fixtures.rb). Only the console's specs use
+# it, and they commit their rows, since the admin connection can't see another connection's
+# uncommitted ones.
+ActiveSupport.on_load(:active_record_fixtures) do
+  use_transactional_tests_for_database(:admin, false)
 end
 RSpec.configure do |config|
   # Remove this line if you're not using ActiveRecord or ActiveRecord fixtures

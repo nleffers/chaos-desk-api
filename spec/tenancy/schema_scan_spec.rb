@@ -11,7 +11,10 @@ RSpec.describe "Schema scan" do
     {
       # Read before any tenant is set: the session row is where a request's tenant comes from.
       # It holds only IDs and metadata, and the cookie's ID is the secret (record 0005).
-      "sessions" => "read before the tenant is known"
+      "sessions" => "read before the tenant is known",
+      # The admin console's audit log (api#61): written only by the admin role, which bypasses RLS
+      # anyway; the app role has no access to it at all (db/grants.sql).
+      "audit_logs" => "admin-only; the app role has no access"
     }
   end
 

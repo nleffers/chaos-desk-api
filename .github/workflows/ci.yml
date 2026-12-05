@@ -133,6 +133,9 @@ jobs:
         run: |
           bin/db-bootstrap chaos_desk_api_verify
           DATABASE_URL="postgres://chaosdesk_owner:${OWNER_PASSWORD}@localhost:5432/chaos_desk_api_verify" bin/rails db:schema:load
+          # Again after the schema exists, as deploy.sh does after migrating: per-table grants
+          # (the audit log's, api#61) need their tables.
+          bin/db-bootstrap chaos_desk_api_verify
           bin/db-verify chaos_desk_api_verify --write-check
 
       - name: Prepare database

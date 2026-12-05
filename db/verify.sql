@@ -54,30 +54,47 @@ BEGIN
     failures := array_append(failures, 'chaosdesk_app owns something');
   END IF;
 
-  -- Tables: the app role reads and writes; the admin role only reads.
+  -- Tables: the app role reads and writes, except the audit log, which it can't touch. The admin
+  -- role reads everything and writes only what the console needs (api#61): delete on sessions,
+  -- insert on the audit log.
   FOR r IN
-    SELECT c.oid::regclass AS tbl
+    SELECT c.oid::regclass AS tbl, c.relname AS name
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
   LOOP
-    IF NOT (has_table_privilege('chaosdesk_app', r.tbl, 'SELECT') AND has_table_privilege('chaosdesk_app', r.tbl, 'INSERT')
+    IF r.name = 'audit_logs' THEN
+      IF has_table_privilege('chaosdesk_app', r.tbl, 'SELECT') OR has_table_privilege('chaosdesk_app', r.tbl, 'INSERT')
+         OR has_table_privilege('chaosdesk_app', r.tbl, 'UPDATE') OR has_table_privilege('chaosdesk_app', r.tbl, 'DELETE') THEN
+        failures := array_append(failures, 'chaosdesk_app can touch audit_logs');
+      END IF;
+    ELSIF NOT (has_table_privilege('chaosdesk_app', r.tbl, 'SELECT') AND has_table_privilege('chaosdesk_app', r.tbl, 'INSERT')
             AND has_table_privilege('chaosdesk_app', r.tbl, 'UPDATE') AND has_table_privilege('chaosdesk_app', r.tbl, 'DELETE')) THEN
       failures := array_append(failures, format('chaosdesk_app can''t read and write %s', r.tbl));
     END IF;
     IF NOT has_table_privilege('chaosdesk_admin', r.tbl, 'SELECT') THEN
       failures := array_append(failures, format('chaosdesk_admin can''t read %s', r.tbl));
     END IF;
-    IF has_table_privilege('chaosdesk_admin', r.tbl, 'INSERT') OR has_table_privilege('chaosdesk_admin', r.tbl, 'UPDATE')
-       OR has_table_privilege('chaosdesk_admin', r.tbl, 'DELETE') THEN
+    IF has_table_privilege('chaosdesk_admin', r.tbl, 'UPDATE')
+       OR (has_table_privilege('chaosdesk_admin', r.tbl, 'INSERT') AND r.name <> 'audit_logs')
+       OR (has_table_privilege('chaosdesk_admin', r.tbl, 'DELETE') AND r.name <> 'sessions') THEN
       failures := array_append(failures, format('chaosdesk_admin can write %s', r.tbl));
     END IF;
   END LOOP;
+  IF to_regclass('public.audit_logs') IS NOT NULL
+     AND NOT has_table_privilege('chaosdesk_admin', 'public.audit_logs', 'INSERT') THEN
+    failures := array_append(failures, 'chaosdesk_admin can''t write the audit log');
+  END IF;
+  IF to_regclass('public.sessions') IS NOT NULL
+     AND NOT has_table_privilege('chaosdesk_admin', 'public.sessions', 'DELETE') THEN
+    failures := array_append(failures, 'chaosdesk_admin can''t end sessions');
+  END IF;
 
-  -- Sequences: every Rails insert calls nextval(), which needs USAGE.
+  -- Sequences: every Rails insert calls nextval(), which needs USAGE. Not the audit log's: the app
+  -- role can't insert there (api#61).
   FOR r IN
     SELECT c.oid::regclass AS seq
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = 'public' AND c.relkind = 'S'
+    WHERE n.nspname = 'public' AND c.relkind = 'S' AND c.relname <> 'audit_logs_id_seq'
   LOOP
     IF NOT has_sequence_privilege('chaosdesk_app', r.seq, 'USAGE') THEN
       failures := array_append(failures, format('chaosdesk_app can''t use sequence %s', r.seq));
