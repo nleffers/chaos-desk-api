@@ -24,8 +24,14 @@ class SessionsController < ApplicationController
     end
   end
 
+  # DELETE /session ends this session. With { "everywhere": true } it ends every session the user
+  # has, this one included ("log out everywhere", api#60).
   def destroy
-    terminate_session
+    if ActiveModel::Type::Boolean.new.cast(params[:everywhere])
+      terminate_all_sessions
+    else
+      terminate_session
+    end
     head :no_content
   end
 

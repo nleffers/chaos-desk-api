@@ -10,6 +10,11 @@
 #     schedule: at 5am every day
 
 production:
+  # Expired sessions are refused on every request already; this deletes them (api#60).
+  delete_expired_sessions:
+    class: ExpiredSessionsCleanupJob
+    queue: default
+    schedule: every day at 4:20am
   clear_solid_queue_finished_jobs:
     command: "SolidQueue::Job.clear_finished_in_batches(sleep_between_batches: 0.3)"
     schedule: every hour at minute 12
