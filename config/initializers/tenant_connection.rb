@@ -2,6 +2,10 @@
 # when the connection goes back (record 0001). Rails may borrow a connection per query rather
 # than per request, so this runs on every checkout, not once per request.
 #
+# The checkin reset runs while the thread's query cache is still attached to the connection, so
+# Tenant.apply bypasses the cache; before api#70 every reset after the first came from memory
+# and the idle connection kept its company.
+#
 # Connections pinned by transactional tests skip both callbacks: Rails hands the pinned
 # connection back without running them. Specs that test these callbacks turn transactional
 # tests off.

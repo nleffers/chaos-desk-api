@@ -35,9 +35,17 @@ module Tenant
     # Writes the tenant onto one connection. Session-level (set_config's third argument is
     # false), so it lasts until changed, not just to the end of a transaction. Called by
     # switch! and by the pool callbacks; app code uses switch!.
+    #
+    # Always sent to Postgres, never answered by Rails' query cache (api#70). set_config is a
+    # SELECT, so Rails treats it as a read, and with the cache on (every request and job) a
+    # repeated identical call, such as clearing the tenant again, came back from memory: the
+    # connection kept the previous company. dirties: false leaves the thread's other cached results
+    # alone; going through Rails' write path instead would empty every cache on every checkout.
     def apply(connection, company_id)
       value = company_id.nil? ? "" : Integer(company_id).to_s
-      connection.select_value("SELECT set_config($1, $2, false)", "Tenant", [ SETTING, value ])
+      connection.uncached(dirties: false) do
+        connection.select_value("SELECT set_config($1, $2, false)", "Tenant", [ SETTING, value ])
+      end
     end
   end
 end
