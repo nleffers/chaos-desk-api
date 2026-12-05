@@ -921,7 +921,8 @@ CREATE TABLE public.users (
     role character varying NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    invitation_sent_at timestamp(6) without time zone
+    invitation_sent_at timestamp(6) without time zone,
+    deactivated_at timestamp(6) without time zone
 );
 
 
@@ -1952,6 +1953,7 @@ CREATE POLICY users_tenant_isolation ON public.users USING ((company_id = (NULLI
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261204233615'),
 ('20261204165321'),
 ('20261204081728'),
 ('20261204081727'),

@@ -85,6 +85,14 @@ Confirmed in api#57 (Dec 4), for invitations (Week 2 decision G: 7-day, single-u
 - The email comes from the system sender (`MAIL_FROM`), not a company address, and takes plain values like the reset email.
 - Rate limits: inviting and resending together, 10 per 3 minutes per IP; inviting, 5 per 15 minutes per address; resending, 5 per 15 minutes per invitation; accepting, 10 per 3 minutes per IP.
 
+Confirmed in api#59 (Dec 4), role change and deactivation (Week 2 decision G; D1 and D2, Nick):
+
+- Admins change a user's role (`PATCH /users/:id` with `role`), deactivate them (`POST /users/:id/deactivate`) and reactivate them (`POST /users/:id/reactivate`, decision D1: otherwise the email address, unique across the app, could never come back). `GET /users?deactivated=1` lists the deactivated people for admins; `GET /users` stays active people only, for everyone. Pending people are a 404 to all three; their role is set by inviting again. An agent gets 403; another company's user is the same 404 as a missing one.
+- A deactivated user has `users.deactivated_at` set. Deactivating deletes all their sessions in the same transaction, and every request with a session checks the user can sign in, which covers a request that found its session just before. Sign-in refuses them like a wrong password (after the bcrypt check), password reset sends them nothing with the usual answer, and a reset link sent before the deactivation stops working. Reactivated, they sign in with their old password.
+- Their tickets stay assigned to them (decision D2), but they drop out of the assignee picker and can't be newly assigned: `User.active` now excludes both pending and deactivated people.
+- **The last active admin** can't be demoted or deactivated: 422, "A company needs at least one active admin." Pending and deactivated admins don't count. Admins may demote or deactivate themselves while another active admin remains. Each change first locks the company's row (`SELECT … FOR UPDATE`, which the app role may do on its own company only, under RLS), then reloads the user, so two admins changing admins at once take turns. Tested with two threads on their own connections, without transactional tests (which share one connection across threads): exactly one of two admins demoting each other succeeds, and without the lock both did.
+- A role change applies from the next request, since each request reads the user fresh.
+
 ## Consequences
 
 - Better: every line of auth is code you can explain. Database sessions give revocation and an audit trail. The seam makes tokens an addition, not a migration.
