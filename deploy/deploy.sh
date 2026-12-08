@@ -20,6 +20,9 @@
 #             ACME_CA       another ACME server for Caddy, e.g. Let's Encrypt's staging endpoint for
 #                           rebuild drills (record 0003)
 #             TLS_INTERNAL  1 = Caddy uses its own local certificates, for testing off the internet
+#             RESEND_BASE_URL  another address for Resend's API, read by the resend gem: the load-test
+#                           bench's fake Resend (api#88), so its mail never leaves the machine.
+#                           Staging and production never set it
 #
 # Migrations are never rolled back: each release only adds to the schema, so the previous code
 # still works with it (record 0002).
@@ -220,7 +223,7 @@ backup_inputs=(BACKUP_S3_ENDPOINT BACKUP_S3_REGION BACKUP_S3_BUCKET BACKUP_S3_AC
 required=(OWNER_PASSWORD APP_PASSWORD ADMIN_PASSWORD SECRET_KEY_BASE RESEND_API_KEY RAILS_INBOUND_EMAIL_PASSWORD
   ALLOWED_ORIGINS MAIL_FROM APP_URL API_HOST MAIL_DOMAIN INBOUND_DOMAIN "${backup_inputs[@]}"
   MONITOR_PASSWORD "${alloy_inputs[@]}")
-optional=(MAIL_REDIRECT_TO MAIL_ALLOWLIST MAIL_DELIVER_TO_ANYONE ACME_CA TLS_INTERNAL)
+optional=(MAIL_REDIRECT_TO MAIL_ALLOWLIST MAIL_DELIVER_TO_ANYONE ACME_CA TLS_INTERNAL RESEND_BASE_URL)
 declare -A input=()
 while IFS= read -r line || [ -n "$line" ]; do
   [ -n "$line" ] || continue
@@ -245,6 +248,9 @@ done
 [[ "${input[GRAFANA_CLOUD_PROMETHEUS_URL]}" == https://* ]] || die "GRAFANA_CLOUD_PROMETHEUS_URL must start with https://"
 [[ "${input[GRAFANA_CLOUD_PROMETHEUS_USER]}" =~ ^[0-9]+$ ]] || die "GRAFANA_CLOUD_PROMETHEUS_USER must be Grafana Cloud's numeric user"
 [[ "${input[MONITORING_ENVIRONMENT]}" =~ ^[a-z]+$ ]] || die "MONITORING_ENVIRONMENT must be lowercase letters, e.g. staging"
+# The gem joins this with the API path ("emails"), so it must end with a slash.
+[ -z "${input[RESEND_BASE_URL]:-}" ] || [[ "${input[RESEND_BASE_URL]}" =~ ^https?://[^/]+/$ ]] ||
+  die "RESEND_BASE_URL must be http(s)://host/ with a trailing slash"
 # The passwords go inside database URLs, so only letters and digits (openssl rand -hex makes these).
 for key in OWNER_PASSWORD APP_PASSWORD ADMIN_PASSWORD MONITOR_PASSWORD; do
   [[ "${input[$key]}" =~ ^[A-Za-z0-9]+$ ]] || die "$key must be letters and digits only"
@@ -270,7 +276,7 @@ plain_settings() {
   printf 'RESEND_API_KEY=%s\n' "${input[RESEND_API_KEY]}"
   printf 'RAILS_INBOUND_EMAIL_PASSWORD=%s\n' "${input[RAILS_INBOUND_EMAIL_PASSWORD]}"
   plain_settings
-  for key in MAIL_REDIRECT_TO MAIL_ALLOWLIST MAIL_DELIVER_TO_ANYONE; do
+  for key in MAIL_REDIRECT_TO MAIL_ALLOWLIST MAIL_DELIVER_TO_ANYONE RESEND_BASE_URL; do
     [ -z "${input[$key]:-}" ] || printf '%s=%s\n' "$key" "${input[$key]}"
   done
 } >"$ENV_DIR/.env.app.new"
