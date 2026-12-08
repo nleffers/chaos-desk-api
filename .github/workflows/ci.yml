@@ -54,7 +54,7 @@ jobs:
 
       # The server scripts and the database bootstrap scripts are bash (api#6).
       - name: Run ShellCheck
-        run: shellcheck deploy/*.sh bin/db-bootstrap bin/db-verify load_test/bench/*.sh
+        run: shellcheck deploy/*.sh bin/db-bootstrap bin/db-verify load_test/bench/*.sh load_test/k6/*.sh
 
   test:
     # Runner: Virtual machine environment
@@ -159,6 +159,15 @@ jobs:
             exit 1
           fi
           echo "$refusal" | grep -q "isn't marked for load tests" || { echo "$refusal"; exit 1; }
+          # The k6 load tests' signed-in people (api#89), as the app role, the way the bench runs it:
+          # every company with its 10 people and a reply token for each recent ticket.
+          DATABASE_URL="postgres://chaosdesk_app:${APP_PASSWORD}@localhost:5432/chaos_desk_api_load_test" \
+            bin/rails load_test:agents >"$RUNNER_TEMP/agents.json"
+          ruby -rjson -e '
+            companies = JSON.parse(File.read(ARGV[0])).fetch("companies")
+            ok = companies.size == 5 && companies.all? { |c| c["people"].size == 10 && c["tickets"].any? && c["reply_tokens"].size == c["tickets"].size }
+            abort "load_test:agents printed the wrong people or tickets" unless ok
+          ' "$RUNNER_TEMP/agents.json"
 
       - name: Prepare database
         run: bin/rails db:test:prepare

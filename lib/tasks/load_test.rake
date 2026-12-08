@@ -15,4 +15,11 @@ namespace :load_test do
   rescue LoadTest::Check::Failed, ArgumentError, KeyError => e
     abort "load_test:check: #{e.message}"
   end
+
+  desc "Print JSON for the k6 load tests (api#89): each company's people's signed-in cookies and recent tickets"
+  task agents: :environment do
+    LoadTest::Agents.new.run
+  rescue LoadTest::Agents::Refused => e
+    abort "load_test:agents: #{e.message}"
+  end
 end
