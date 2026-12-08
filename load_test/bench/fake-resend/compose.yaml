@@ -1,0 +1,17 @@
+# The fake Resend on the load-test bench (api#88): its own Compose project on the chaosdesk
+# network, so the app reaches it as http://fake-resend:8025/. No published ports.
+name: chaosdesk-fake-resend
+
+services:
+  fake-resend:
+    image: python:3.13-alpine
+    command: ["python", "-u", "/app/server.py"]
+    restart: unless-stopped
+    volumes:
+      - ./server.py:/app/server.py:ro
+    networks:
+      - chaosdesk
+
+networks:
+  chaosdesk:
+    external: true

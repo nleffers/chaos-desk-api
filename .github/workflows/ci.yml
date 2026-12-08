@@ -54,7 +54,7 @@ jobs:
 
       # The server scripts and the database bootstrap scripts are bash (api#6).
       - name: Run ShellCheck
-        run: shellcheck deploy/*.sh bin/db-bootstrap bin/db-verify
+        run: shellcheck deploy/*.sh bin/db-bootstrap bin/db-verify load_test/bench/*.sh
 
   test:
     # Runner: Virtual machine environment
