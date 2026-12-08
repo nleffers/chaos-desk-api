@@ -36,6 +36,8 @@ orbctl run -m chaosdesk-bench -u deploy /srv/chaosdesk/fake-resend/generate.sh c
 
 [generate.sh](generate.sh) marks the database for load tests, then runs the task in a one-off container of the deployed image as the owner, as `deploy.sh` runs migrations. It refuses on any machine but `chaosdesk-bench`. The generator refuses a database that already has companies, so a new size needs a fresh database.
 
+`generate.sh agents` prints the k6 load tests' signed-in people as JSON, with the app's own settings; [load_test/k6/run.sh](../k6/run.sh) `agents` runs it and saves the file on the Mac ([load_test/k6/README.md](../k6/README.md)).
+
 ## Reaching it
 
 - **The API:** `https://chaosdesk-bench.orb.local` (OrbStack's name for the machine).
