@@ -14,3 +14,4 @@ This repo also holds the records that span both repos; the Vue repo's README lin
 - [0008: Backend and database](0008-backend-and-database.md)
 - [0009: Budget and cloud](0009-budget-and-cloud.md)
 - [0010: Metrics](0010-metrics.md) (proposed)
+- [0011: Reaching the scale target](0011-reaching-the-scale-target.md)
