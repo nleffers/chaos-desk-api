@@ -138,6 +138,28 @@ jobs:
           bin/db-bootstrap chaos_desk_api_verify
           bin/db-verify chaos_desk_api_verify --write-check
 
+      # The load-test generator (api#87) on a database built the same way, then marked for load
+      # tests by hand, as the superuser would on a throwaway machine. Generates the tiny size and
+      # checks it (counts, records valid through the models, RLS for the app role). Then it must
+      # refuse the verify database above, which is empty but not marked, as staging and production
+      # would be.
+      - name: Generate and check load-test data
+        run: |
+          bin/db-bootstrap chaos_desk_api_load_test
+          export DATABASE_URL="postgres://chaosdesk_owner:${OWNER_PASSWORD}@localhost:5432/chaos_desk_api_load_test"
+          bin/rails db:schema:load
+          bin/db-bootstrap chaos_desk_api_load_test
+          psql -h localhost -U postgres -d chaos_desk_api_load_test -v ON_ERROR_STOP=1 -X \
+            -c "ALTER DATABASE chaos_desk_api_load_test SET chaosdesk.load_test = 'on'"
+          bin/rails 'load_test:generate[tiny]'
+          bin/rails 'load_test:check[tiny]'
+          if refusal=$(DATABASE_URL="postgres://chaosdesk_owner:${OWNER_PASSWORD}@localhost:5432/chaos_desk_api_verify" \
+            bin/rails 'load_test:generate[tiny]' 2>&1); then
+            echo "::error::load_test:generate filled a database that isn't marked for load tests"
+            exit 1
+          fi
+          echo "$refusal" | grep -q "isn't marked for load tests" || { echo "$refusal"; exit 1; }
+
       - name: Prepare database
         run: bin/rails db:test:prepare
 
