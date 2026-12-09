@@ -31,7 +31,8 @@ if [ ! -s "$ENV_FILE" ]; then
         printf '%s=%s\n' "$key" "$(openssl rand -hex 32)"
       done
       printf 'SECRET_KEY_BASE=%s\n' "$(openssl rand -hex 64)"
-      # Never used: the bench's backup timer is off. deploy.sh only checks the format.
+      # Never used: the bench never runs a backup (build.sh's drop-in). deploy.sh only checks the
+      # format. It isn't a valid key, so a backup that did run would fail at age (api#101).
       printf 'BACKUP_AGE_RECIPIENT=age1%s\n' "$(openssl rand -hex 29)"
       printf 'GRAFANA_CLOUD_PROMETHEUS_URL=%s\n' "$(gh variable get GRAFANA_CLOUD_PROMETHEUS_URL --env staging -R "$REPO")"
       printf 'GRAFANA_CLOUD_PROMETHEUS_USER=%s\n' "$(gh variable get GRAFANA_CLOUD_PROMETHEUS_USER --env staging -R "$REPO")"
