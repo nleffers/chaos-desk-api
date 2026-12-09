@@ -26,6 +26,7 @@ None of these comes from a published study. Searches on Dec 7, 2026 found no rel
 | A8 | Unevenness | Every company has 10 agents (record 0001), but message volume is skewed: a few companies carry far more than the average | Real customer bases are uneven, and the biggest company has the slowest ticket list |
 | A9 | Message body size | About 500 bytes of new text, plus quoted history that grows with each message | Bodies are stored whole, quotes included (`body_text` in [application_mailbox.rb](../app/mailboxes/application_mailbox.rb)). Measured, not assumed, by the data generator (api#87) |
 | A10 | Customers | Each customer opens 3 tickets over 3 years | No published figure found |
+| A11 | Pages per ticket-list load | The first page only (50 tickets), once the list is paged (api#97, frontend#48) | Agents work from the newest tickets. An older page should cost about the same as the first, since each page reads its rows straight off an index (api#97's re-measure checks it), so a few older pages wouldn't change the rates |
 
 ## What each screen asks the API
 
@@ -34,7 +35,7 @@ From the Vue app's code (Dec 7). The app doesn't poll: requests happen only when
 | The agent | Requests |
 |---|---|
 | Opens the app | `GET /session`, once |
-| Looks at the ticket list | `GET /tickets` |
+| Looks at the ticket list | `GET /tickets`: every ticket. Once paged (api#97 in the API, frontend#48 in the app): `GET /tickets?limit=50`, then `?limit=50&before=<id>` for each older page (A11) |
 | Opens a ticket | `GET /tickets/:id` and `GET /users` (the assignee picker), together |
 | Replies | `POST /tickets/:id/messages` |
 | Changes status or assignee | `PATCH /tickets/:id` |

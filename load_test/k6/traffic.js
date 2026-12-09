@@ -5,7 +5,7 @@
 // arrival-rate executors, the "open model"). Work k6 couldn't start because every virtual user was
 // still busy is counted as dropped_iterations: the sign the app has fallen behind.
 //
-//   agent_work     2.8/s  list, open a ticket, list, open another, reply to it: 7 requests
+//   agent_work     2.8/s  list (its first page), open a ticket, list, open another, reply to it: 7 requests
 //   status_changes 1.4/s  PATCH /tickets/:id, a status or an assignee
 //   new_tickets    1.4/s  an email to support+<handle>@, through the relay endpoint
 //   email_replies  1.4/s  an email to reply+<token>@, through the relay endpoint
@@ -180,8 +180,13 @@ function openTicket(person, id) {
   responses.forEach((response) => expectStatus(response, 200));
 }
 
+// The first page, as the paged Vue app asks for it (api#97, frontend#48). Agents mostly look at the
+// newest tickets (traffic model, A11); an older page should cost the same, since each page reads its
+// rows straight off an index (api#97's re-measure checks it).
+const PAGE_SIZE = 50;
+
 function listTickets(person) {
-  expectStatus(http.get(`${BASE_URL}/tickets`, agentParams(person, "GET /tickets")), 200);
+  expectStatus(http.get(`${BASE_URL}/tickets?limit=${PAGE_SIZE}`, agentParams(person, "GET /tickets")), 200);
 }
 
 // Traffic model A6: 2 list loads and 2 ticket opens for each reply.

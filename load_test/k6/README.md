@@ -8,7 +8,7 @@ Four scenarios run at once. Each starts new work at a set rate whether or not th
 
 | Scenario | Busiest hour | One round |
 |---|---|---|
-| `agent_work` | 2.8/s | `GET /tickets`, open a ticket (`GET /tickets/:id` and `GET /users` together), `GET /tickets`, open another, reply to it (`POST /tickets/:id/messages`) |
+| `agent_work` | 2.8/s | `GET /tickets?limit=50` (the first page, api#97), open a ticket (`GET /tickets/:id` and `GET /users` together), `GET /tickets`, open another, reply to it (`POST /tickets/:id/messages`) |
 | `status_changes` | 1.4/s | `PATCH /tickets/:id`: a status (3 in 4) or an assignee |
 | `new_tickets` | 1.4/s | An email to `support+<handle>@` through the relay endpoint |
 | `email_replies` | 1.4/s | An email to `reply+<token>@`, quoting the agent, through the relay endpoint |
