@@ -74,13 +74,32 @@ command -v age >/dev/null || die "age isn't installed; run setup.sh"
 stamp="$(date -u +%Y-%m-%dT%H%M%SZ)"
 name="$DATABASE-$stamp.dump.age"
 file="$WORK/$name"
-# Removed however the script ends, so a failed run leaves nothing behind.
-trap 'rm -f "$file"' EXIT
+
+# The dump's Postgres session is named, so a failed run can find and end it (api#101). pg_dump runs
+# inside the container, and when the pipe breaks (age failing, a full disk) the script exits but
+# the dump doesn't: it goes on reading the whole database for nothing. On the load-test bench that
+# was a full core for 30 minutes. Ended from Postgres, by this name only, so a dump someone runs by
+# hand is never touched; the lock above means no other backup's dump can have it.
+DUMP_NAME=chaosdesk-backup
+stop_dump() {
+  docker compose -f "$POSTGRES_COMPOSE" exec -T postgres psql -U postgres -XAtq \
+    -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = '$DUMP_NAME'" \
+    </dev/null >/dev/null || printf 'Warning: could not check for a dump left running\n' >&2
+}
+# However the script ends, a failed run leaves nothing behind: no half-written file, no dump
+# still running. The script's exit status is kept.
+clean_up() {
+  local status=$?
+  [ "$status" -eq 0 ] || stop_dump
+  rm -f "$file"
+}
+trap clean_up EXIT
 
 log "Dumping $DATABASE"
 # -T: no terminal, so the dump goes through the pipe untouched. pipefail makes a failed pg_dump fail
-# the script, even though age, at the end of the pipe, succeeded.
-docker compose -f "$POSTGRES_COMPOSE" exec -T postgres pg_dump -U postgres --format=custom "$DATABASE" |
+# the script, even though age, at the end of the pipe, succeeded. PGAPPNAME names its session.
+docker compose -f "$POSTGRES_COMPOSE" exec -T -e PGAPPNAME="$DUMP_NAME" postgres \
+  pg_dump -U postgres --format=custom "$DATABASE" |
   age --encrypt --recipient "$recipient" --output "$file"
 [ -s "$file" ] || die "the encrypted dump is empty"
 log "Encrypted dump: $(du -h "$file" | cut -f1)"
