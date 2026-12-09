@@ -1,0 +1,85 @@
+# Load-test baseline (api#90)
+
+The k6 load tests ([load_test/k6/](../load_test/k6/README.md)) at the traffic model's busiest hour ([docs/traffic-model.md](traffic-model.md)), against the load-test bench ([load_test/bench/](../load_test/bench/README.md)), at each data size. Run Dec 8–9, 2026, on main's `0f57850`.
+
+**These are estimates.** The bench is an A1-sized machine on a Mac: one core's worth of CPU time and 6 GB, but the Mac's cores are faster than an A1's, and the Mac also generates the load. Staging repeats them when it exists.
+
+## The target
+
+From the Week 3 plan's decisions B and E, at `RATE=1.0` (the busiest hour, about 24 requests a second):
+
+- Every endpoint's p95 under **500 ms**. 1 s is "broken".
+- The oldest waiting job under **1 minute**. 10 minutes is "broken".
+- No failed requests, and no dropped iterations (work k6 couldn't start because the app was behind).
+
+## Results
+
+| Size | Messages | Database | Reaches 24 requests/s? | Worst p95 | CPU (of 1 core) | Oldest job | Verdict |
+|---|---|---|---|---|---|---|---|
+| 1 month | 3.0M | 3.4 GB | Yes: 23.8/s held 15 minutes | 126 ms | 37% | 0.9 s | **Meets the target** |
+| 1 year | 36.5M | 41.3 GB | No: about 11/s at most | 54 s | 100%, throttled 76–85% | 1.3 s | **Broken from half the target rate** |
+| 3 years | 109.5M | 124 GB | No: under 1 answered request a second | 60 s, k6's limit: 90% of requests timed out | 100%, throttled 87–97% | 1.5 s | **Broken from 10% of the target rate** |
+
+### How each run went
+
+Each size had a smoke run (10% of the rate for 1 minute, which also warms Postgres's cache), then a ramp: 5 minutes from 0 to the busiest hour's rate, then 15 minutes held there. The full per-minute tables are in `~/.chaosdesk/bench/results/*-per-minute.md` on the Mac; the numbers below are from them.
+
+**1 month** (`ramp-rate1.0-20261208T231242Z`): 24,990 requests, none failed, none dropped. Every endpoint's p95 stayed between 9 and 126 ms in every minute. CPU rose with the rate to about 37% of the core; in 1–9% of the 100 ms periods the limit is enforced in, a burst used up the core's worth and had to wait. The processes' own memory stayed at 0.87 GB. Up to 7 jobs waited at once, the oldest for under 1 second. Postgres found about 95% of its reads in its own cache.
+
+**1 year** (`ramp-rate1.0-20261209T001221Z`): the smoke run already failed every threshold at 10% of the rate (`GET /tickets` p95 12.3 s, everything else 4–10 s). In the ramp:
+
+| Minute | Arriving rate | Served/s | p95 `GET /tickets` | p95, other endpoints | CPU | Throttled periods |
+|---|---|---|---|---|---|---|
+| 0 | up to 4.8/s | 3.6 | 0.7 s | 0.01–0.14 s | 33% | 19% |
+| 1 | up to 9.5/s | 8.0 | 1.7 s | 0.4–0.9 s | 81% | 56% |
+| 2 | up to 14/s | 12.5 | 2.6 s | 1.3–1.9 s | 98% | 80% |
+| 3 | up to 19/s | 10.8 | 7.2 s | 6.6–7.1 s | 100% | 81% |
+| 5–19 | 24/s | 10–14 | 36–55 s | 35–54 s | 98–100% | 76–85% |
+
+13,409 requests served, none failed (the longest took 56.5 s); 1,728 iterations dropped; k6 needed 414 virtual users, against 40 for `month`. The processes' own memory peaked at 1.7 GB, with no out-of-memory kills. The job queue kept up: at most 12 waiting, the oldest 1.3 s. Postgres found only about 9% of its reads in its own cache (`shared_buffers` is 128 MB; the rest come from the operating system's file cache or the disk).
+
+**3 years** (`ramp-rate1.0-20261209T041204Z`): the smoke run, at 10% of the rate, got 36 requests answered in about 90 seconds, with every endpoint's p95 between 27 and 43 s. In the ramp, from minute 2 on almost nothing was answered within 60 seconds, k6's default time limit for a request, after which it gives up and counts the request as failed (error 1050, "request timeout"):
+
+| Minute | Arriving rate | Answered in time | Timed out | p95, every endpoint | CPU | Throttled periods |
+|---|---|---|---|---|---|---|
+| 0 | up to 4.8/s | 52 | 0 | 0.2–31 s | 96% | 87% |
+| 1 | up to 9.5/s | 46 | 2 | 50–60 s | 101% | 97% |
+| 2–19 | 14–24/s | 16–97 a minute | 91–499 a minute | 60 s (the limit) | 99–101% | 90–96% |
+
+Requests are counted in the minute they ended, so a request that timed out in minute 2 arrived in minute 1.
+
+8,769 requests in 21 minutes: 888 answered in time, 7,881 timed out; 2,358 iterations dropped; k6 needed 455 virtual users. The app may have gone on working on requests after k6 gave up on them (unverified). The processes' own memory peaked at 2.4 GB, with no out-of-memory kills; the rest of the 6 GB was file cache. The job queue still kept up: at most 6 waiting, the oldest 1.5 s. Postgres found 5–14% of its reads in its own cache.
+
+## Findings
+
+### 1. The ticket list returns every ticket (stops the target)
+
+`GET /tickets` returns all of a company's tickets in one response, with no paging (`TicketsController#index`). Its size grows with the data:
+
+| Company | `month` | `year` | `three_years` |
+|---|---|---|---|
+| Biggest (`load-test-001`) | 2.1 MB, 0.15 s | 26 MB, 2.35 s | 79 MB, 18.1 s (5.4 s repeated) |
+| Middle (`load-test-250`) | 0.4 MB, 0.03 s | 5.0 MB, 0.40 s | 15 MB, 2.6 s (0.72 s repeated) |
+| Smallest (`load-test-500`) | 0.33 MB, 0.03 s | 4.1 MB, 0.29 s | 12 MB, 1.96 s (0.65 s repeated) |
+
+Each alone, on an otherwise idle bench, measured with `curl` from the Mac. For `three_years` each was asked for twice in a row: the first answer needed its data read from disk, the repeat found it in memory. One `year` request for the biggest company used about 1.2 s of CPU in Rails (building the JSON) and 0.6–0.9 s in Postgres (the query), measured from each container's cgroup. At the busiest hour agents load 5.6 lists a second. In the `year` run the core was at 100% from about 12 requests a second, and Puma's 3 threads were taken by lists while every other request waited. That's why every endpoint's p95 rose together in the `year` run, even `GET /users`, which on its own takes milliseconds. At `three_years` even the smallest company's list misses the 500 ms target when it's the only request on the bench.
+
+The Vue app loads the list with one `GET /tickets` (traffic model, "What each screen asks the API"), so a fix changes both repositories.
+
+### 2. Postgres runs on its default settings (watch, not yet shown to stop the target)
+
+`deploy/postgres/compose.yaml` sets none of Postgres's memory settings, so it uses the defaults: `shared_buffers` 128 MB on a 6 GB server, `work_mem` 4 MB, `effective_cache_size` 4 GB. With `year` data Postgres found about 9% of its reads in its own cache, and with `three_years` 5–14%. How much of the slowness that explains is unmeasured: the ticket list's own cost (finding 1) is larger, and has to be fixed first to see what's left.
+
+### Not findings
+
+- **Jobs:** at the target rate the queue never held a job longer than 1.5 s, even with the web side broken. The 1-minute target holds at these sizes.
+- **Memory:** the processes' own memory stayed under 2.4 GB of 6 GB, with no out-of-memory kills. The rest of the 6 GB fills with the file cache, which the kernel gives back when needed.
+- **Inbound email and replies** were never the slow part: they slowed only by waiting behind the lists.
+
+## How it was measured
+
+- **k6:** `run.sh ramp` with `RATE=1.0 RAMP=5 HOLD=15`, after `run.sh smoke`. Its summary and every request's timing (`--out csv`), per run, in `~/.chaosdesk/bench/results/`. `load_test/k6/per_minute.rb` turns a run into per-minute tables.
+- **The bench:** `load_test/bench/sample.sh`, every 5 seconds: CPU and memory from the machine's cgroup (what its limits are enforced on; Grafana's node exporter reads the whole OrbStack VM there, not the limits), and the job queue (the same query as the app's metric), connections and cache reads from Postgres. Its own CPU cost wasn't measured separately; the whole bench, at rest with it running, used about 4% of the core.
+- **Throttled** is the share of 100 ms periods (the bench's `cpu.max` period) in which the machine used up its one core's worth of CPU time and its work had to wait for the next period: `nr_throttled` in `cpu.stat`, which counts each such period once. Not `throttled_usec`, which Linux adds up separately for each CPU the machine's work ran on (`kernel/sched/fair.c`), so on the bench's 9 CPUs it can pass 100% of the time.
+- **Each size on a fresh bench:** deleted and built again (`build.sh`, 85–87 seconds), then generated and checked. `month` carried about 1,300 extra messages from api#89's test runs (0.04%).
+- **Generation on the bench:** `month` 88 s; `year` 34 minutes (2,038 s; `VACUUM ANALYZE` 110 s of it); `three_years` 3.6 hours (12,830 s; `VACUUM ANALYZE` 22 s of it). Each passed `generate.sh check`.

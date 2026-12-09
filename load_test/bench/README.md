@@ -38,6 +38,10 @@ orbctl run -m chaosdesk-bench -u deploy /srv/chaosdesk/fake-resend/generate.sh c
 
 `generate.sh agents` prints the k6 load tests' signed-in people as JSON, with the app's own settings; [load_test/k6/run.sh](../k6/run.sh) `agents` runs it and saves the file on the Mac ([load_test/k6/README.md](../k6/README.md)).
 
+## Measuring it
+
+[sample.sh](sample.sh) reads the machine's CPU and memory from its cgroup, and the job queue and Postgres's numbers, every 5 seconds, as CSV. `load_test/k6/run.sh` starts it for every run, piped in through `orbctl`, so it needn't be on the bench. Grafana's node exporter sees the whole OrbStack VM on the bench (9 cores, 16 GB), so its CPU and memory panels don't show the machine's limits; Grafana's Rails panels are right.
+
 ## Reaching it
 
 - **The API:** `https://chaosdesk-bench.orb.local` (OrbStack's name for the machine).

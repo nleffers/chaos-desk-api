@@ -6,8 +6,12 @@
 #   load_test/k6/run.sh smoke      10% of the busiest hour's rate for 1 minute
 #   load_test/k6/run.sh ramp       0 to RATE over RAMP minutes, then held for HOLD minutes
 #
-# RATE (default 1.0, the busiest hour), RAMP and HOLD (minutes) pass through to traffic.js. Results
-# go to ~/.chaosdesk/bench/results/, a JSON summary per run.
+# RATE (default 1.0, the busiest hour), RAMP and HOLD (minutes) pass through to traffic.js. Each run
+# leaves four files in ~/.chaosdesk/bench/results/, named <profile>-rate<RATE>-<time>:
+#   .json           k6's summary
+#   -k6.csv.gz      every request's timing (load_test/k6/per_minute.rb summarises it)
+#   -cgroup.csv     the bench's CPU and memory every 5 seconds (load_test/bench/sample.sh)
+#   -db.csv         the job queue and Postgres every 5 seconds (the same)
 set -euo pipefail
 
 K6_IMAGE=grafana/k6:2.4.0
@@ -59,14 +63,37 @@ ip="$(orbctl info "$MACHINE" --format json | sed -n 's/.*"ip4": *"\([0-9.]*\)".*
 
 [ -d "$DIR/results" ] || mkdir -m 700 "$DIR/results"
 name="$profile-rate$RATE-$(date -u +%Y%m%dT%H%M%SZ)"
+out="$DIR/results/$name"
 printf '==> %s against https://%s (%s)\n' "$name" "$HOST" "$ip"
 
+# The sampler runs for the whole test: its length plus k6's 30-second graceful stop and a margin.
+if [ "$profile" = smoke ]; then
+  seconds=105
+else
+  seconds="$(awk -v ramp="$RAMP" -v hold="$HOLD" 'BEGIN { printf "%d", (ramp + hold) * 60 + 45 }')"
+fi
+SAMPLER="$HERE/../bench/sample.sh"
+orbctl run -m "$MACHINE" -u deploy bash -s -- cgroup "$seconds" <"$SAMPLER" >"$out-cgroup.csv" &
+cgroup_sampler=$!
+orbctl run -m "$MACHINE" -u deploy bash -s -- db "$seconds" <"$SAMPLER" >"$out-db.csv" &
+db_sampler=$!
+
 # Values pass by name (-e NAME), so the password is never on the command line. Caddy's certificate
-# is its own (TLS_INTERNAL), so verification is off: only ever for the bench. k6's exit code says
-# whether every threshold held.
+# is its own (TLS_INTERNAL), so verification is off: only ever for the bench. k6 sends Grafana an
+# anonymous usage report unless told not to. k6's exit code says whether every threshold held.
+status=0
 docker run --rm --add-host "$HOST:$ip" \
   -e RELAY_PASSWORD -e PROFILE -e RATE -e RAMP -e HOLD \
   -v "$HERE/traffic.js:/scripts/traffic.js:ro" \
   -v "$AGENTS:/data/agents.json:ro" \
   -v "$DIR/results:/results" \
-  "$K6_IMAGE" run --insecure-skip-tls-verify --summary-export "/results/$name.json" /scripts/traffic.js
+  "$K6_IMAGE" run --no-usage-report --insecure-skip-tls-verify \
+  --summary-export "/results/$name.json" --out "csv=/results/$name-k6.csv.gz" \
+  /scripts/traffic.js || status=$?
+
+printf '==> Waiting for the samplers to finish\n'
+for sampler in "$cgroup_sampler" "$db_sampler"; do
+  wait "$sampler" || printf 'Warning: a sampler failed; see %s-*.csv\n' "$out" >&2
+done
+printf '==> Results: %s.json, -k6.csv.gz, -cgroup.csv, -db.csv\n' "$out"
+exit "$status"
