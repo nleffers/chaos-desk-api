@@ -43,12 +43,14 @@ For example, `RATE=0.5 HOLD=20 load_test/k6/run.sh ramp`.
 - **`http_req_failed`:** requests that got an error or an unexpected status. The checks say which status was expected.
 - **`dropped_iterations`:** rounds k6 couldn't start because every virtual user was still busy. Only shown when there are some. It means the app fell behind the arrival rate, or the Mac did.
 - **The server's side:** CPU, memory, Postgres and the oldest job's age are on the Grafana dashboard, `env=bench`.
-- **A JSON summary of each run** goes to `~/.chaosdesk/bench/results/`, named by profile, rate and time.
+- **Each run leaves four files** in `~/.chaosdesk/bench/results/`, named by profile, rate and time: k6's summary (`.json`), every request's timing (`-k6.csv.gz`), and the bench's own numbers every 5 seconds from [load_test/bench/sample.sh](../bench/sample.sh): CPU and memory from the machine's cgroup (`-cgroup.csv`) and the job queue and Postgres (`-db.csv`). On the bench, Grafana's CPU and memory panels show the whole OrbStack VM, not the machine's limits, so these are the ones to trust.
+- **Minute by minute:** `ruby load_test/k6/per_minute.rb ~/.chaosdesk/bench/results/<run name>` prints Markdown tables: p95 per endpoint, CPU, memory and the job queue for each minute of the run. The first results are in [docs/load-test-baseline.md](../../docs/load-test-baseline.md).
 
 ## Details
 
 - **The bench's name inside a container:** containers can't resolve OrbStack's `.orb.local` names, so `run.sh` reads the bench's address from `orbctl info` and passes it with `--add-host`. The URL keeps the name, which Caddy's certificate is for.
 - **The certificate:** Caddy's own (`TLS_INTERNAL`), so k6 runs with `--insecure-skip-tls-verify`. Only ever against the bench.
+- **No usage report:** k6 sends Grafana an anonymous report on every run unless told not to (version, OS, VU counts, durations; nothing about what's tested, per Grafana's docs). `run.sh` passes `--no-usage-report`.
 - **Writes carry `Origin: https://chaosdesk-bench-app.invalid`,** as the app's Origin check requires. **Emails carry `X-Original-To`,** which the app routes on, and a new `Message-ID` each, since the relay stores an email only once.
 - **The sessions expire** 30 days after the data was generated (`Session::MAX_LIFETIME`), and then every request answers 401. Generating the data again makes new ones.
 - **What the tests leave behind:** new tickets, messages and customers, and replies "sent" to the fake Resend. The data drifts from the generated sizes a little with each run.
