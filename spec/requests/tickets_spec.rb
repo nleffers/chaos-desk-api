@@ -82,4 +82,93 @@ RSpec.describe "Tickets", type: :request do
     expect(Ticket).to have_received(:includes)
     expect(ticket_subjects).to eq([ "Printer on fire" ])
   end
+
+  # Paged (api#97): keyset pages, newest first, with next_before for the next one.
+  describe "paged" do
+    let!(:tickets) { Array.new(5) { |i| create_ticket!(company: acme, subject: "Ticket #{i + 1}") } }
+
+    before do
+      create_ticket!(company: globex, subject: "Globex's ticket")
+      sign_in
+    end
+
+    def ticket_ids
+      response.parsed_body["tickets"].map { |ticket| ticket["id"] }
+    end
+
+    it "returns the newest tickets up to the limit, and the id to ask for the next page with" do
+      get "/tickets", params: { limit: 2 }
+
+      expect(response).to have_http_status(:ok)
+      expect(ticket_ids).to eq([ tickets[4].id, tickets[3].id ])
+      expect(response.parsed_body["next_before"]).to eq(tickets[3].id)
+    end
+
+    it "returns the tickets older than before, then null at the end" do
+      get "/tickets", params: { limit: 2, before: tickets[3].id }
+      expect(ticket_ids).to eq([ tickets[2].id, tickets[1].id ])
+      expect(response.parsed_body["next_before"]).to eq(tickets[1].id)
+
+      get "/tickets", params: { limit: 2, before: tickets[1].id }
+      expect(ticket_ids).to eq([ tickets[0].id ])
+      expect(response.parsed_body["next_before"]).to be_nil
+    end
+
+    it "says there's no next page when the last page is exactly full" do
+      get "/tickets", params: { limit: 5 }
+
+      expect(ticket_ids.size).to eq(5)
+      expect(response.parsed_body["next_before"]).to be_nil
+    end
+
+    it "uses the default page size when only before is sent" do
+      get "/tickets", params: { before: tickets[2].id }
+
+      expect(ticket_ids).to eq([ tickets[1].id, tickets[0].id ])
+      expect(response.parsed_body["next_before"]).to be_nil
+    end
+
+    it "returns each ticket as the full list does" do
+      get "/tickets", params: { limit: 1 }
+      paged = response.parsed_body["tickets"].first
+
+      get "/tickets"
+      expect(response.parsed_body["tickets"].first).to eq(paged)
+    end
+
+    it "caps the page size" do
+      stub_const("TicketsController::MAX_PAGE_SIZE", 3)
+
+      get "/tickets", params: { limit: 4 }
+
+      expect(ticket_ids.size).to eq(3)
+      expect(response.parsed_body["next_before"]).to eq(tickets[2].id)
+    end
+
+    [ "abc", "0", "-1", "1.5", "0x10", "", "1" + "0" * 18 ].each do |value|
+      it "refuses limit=#{value.inspect} and before=#{value.inspect} with a 400" do
+        get "/tickets", params: { limit: value }
+        expect(response).to have_http_status(:bad_request)
+        expect(response.parsed_body).to eq("error" => "limit and before must be whole numbers above 0")
+
+        get "/tickets", params: { limit: 2, before: value }
+        expect(response).to have_http_status(:bad_request)
+      end
+    end
+
+    it "refuses a limit sent as a list" do
+      get "/tickets?limit[]=2"
+
+      expect(response).to have_http_status(:bad_request)
+    end
+
+    it "still shows only the company's tickets with the app layer's scope removed" do
+      allow(Ticket).to receive(:includes).and_wrap_original { |_original, *args| Ticket.unscoped.includes(*args) }
+
+      get "/tickets", params: { limit: 10 }
+
+      expect(Ticket).to have_received(:includes)
+      expect(ticket_ids).to eq(tickets.reverse.map(&:id))
+    end
+  end
 end
