@@ -15,6 +15,7 @@ module PerMinute
     "PATCH /tickets/:id", "POST relay (new ticket)", "POST relay (reply)"
   ].freeze
   GB = 1024.0**3
+  MB = 1024.0**2
 
   module_function
 
@@ -71,9 +72,9 @@ module PerMinute
     return puts("No cgroup samples.", "") if rows.empty?
 
     puts "The bench (cgroup): CPU as % of its one core; throttled as % of 100 ms periods; memory in GB; " \
-      "anon is the processes' own memory.", ""
-    puts "| Minute | CPU % | Throttled % | Memory max | Anon max | OOM kills |"
-    puts "|---|---|---|---|---|---|"
+      "anon is the processes' own memory; reads and writes that reached the disk, per second.", ""
+    puts "| Minute | CPU % | Throttled % | Memory max | Anon max | OOM kills | Disk reads/s | Disk writes/s | Disk MB/s |"
+    puts "|---|---|---|---|---|---|---|---|---|"
     rows.each_cons(2).group_by { |_, now| minute(now["t"], start) }.sort.each do |minute, pairs|
       seconds = pairs.sum { |before, now| now["t"] - before["t"] }.to_f
       cpu = pairs.sum { |before, now| now["cpu_usage_usec"] - before["cpu_usage_usec"] } / seconds / 10_000
@@ -81,7 +82,7 @@ module PerMinute
       throttled = 100.0 * periods / (seconds * PERIODS_PER_SECOND)
       kills = pairs.sum { |before, now| now["oom_kill"] - before["oom_kill"] }
       puts "| #{minute} | #{cpu.round} | #{throttled.round} | #{gb(pairs.map { |_, now| now['memory_current'] }.max)} | " \
-        "#{gb(pairs.map { |_, now| now['anon'] }.max)} | #{kills} |"
+        "#{gb(pairs.map { |_, now| now['anon'] }.max)} | #{kills} | #{disk(pairs, seconds)} |"
     end
     puts ""
   end
@@ -89,9 +90,10 @@ module PerMinute
   def print_db(rows, start)
     return puts("No database samples.", "") if rows.empty?
 
-    puts "Jobs and Postgres: the most waiting, the oldest wait in seconds, connections, and the share of reads found in Postgres's cache.", ""
-    puts "| Minute | Jobs waiting | Oldest job (s) | Connections | Active | Cache hits % | Database GB |"
-    puts "|---|---|---|---|---|---|---|"
+    puts "Jobs and Postgres: the most waiting, the oldest wait in seconds, connections, the share of reads found in " \
+      "Postgres's cache, and the temporary files queries wrote (a sort or hash bigger than work_mem).", ""
+    puts "| Minute | Jobs waiting | Oldest job (s) | Connections | Active | Cache hits % | Temp files | Temp MB | Database GB |"
+    puts "|---|---|---|---|---|---|---|---|---|"
     rows.each_cons(2).group_by { |_, now| minute(now["t"], start) }.sort.each do |minute, pairs|
       read = pairs.sum { |before, now| now["blks_read"] - before["blks_read"] }
       hit = pairs.sum { |before, now| now["blks_hit"] - before["blks_hit"] }
@@ -99,9 +101,26 @@ module PerMinute
       latest = pairs.last.last
       puts "| #{minute} | #{pairs.map { |_, now| now['jobs_ready'] }.max} | #{pairs.map { |_, now| now['oldest_ready_seconds'] }.max} | " \
         "#{pairs.map { |_, now| now['connections'] }.max} | #{pairs.map { |_, now| now['active'] }.max} | #{hits} | " \
-        "#{gb(latest['database_bytes'])} |"
+        "#{change(pairs, 'temp_files')} | #{mb(change(pairs, 'temp_bytes'))} | #{gb(latest['database_bytes'])} |"
     end
     puts ""
+  end
+
+  # Disk reads and writes per second, and MB a second both ways: what an A1's block volume budget
+  # is given in (api#98). Blank for runs from before sample.sh recorded them.
+  def disk(pairs, seconds)
+    reads, writes = change(pairs, "disk_rios"), change(pairs, "disk_wios")
+    return " | | " unless reads && writes
+
+    bytes = change(pairs, "disk_rbytes") + change(pairs, "disk_wbytes")
+    "#{(reads / seconds).round} | #{(writes / seconds).round} | #{(bytes / seconds / MB).round(1)}"
+  end
+
+  # How much a counter went up over these sample pairs, or nil if the run didn't record it.
+  def change(pairs, key)
+    return nil if pairs.first.last[key].nil?
+
+    pairs.sum { |before, now| now[key] - before[key] }
   end
 
   # The value 95% of the values are at or under (nearest rank). k6 interpolates between the two
@@ -114,6 +133,7 @@ module PerMinute
   end
 
   def gb(bytes) = (bytes / GB).round(2)
+  def mb(bytes) = bytes && (bytes / MB).round(1)
 end
 
 abort "usage: ruby load_test/k6/per_minute.rb <results>/<run name>" unless ARGV.size == 1

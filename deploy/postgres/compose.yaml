@@ -6,6 +6,12 @@ name: chaosdesk-postgres
 services:
   postgres:
     image: postgres:18
+    # shared_buffers, Postgres's own cache, at 25% of an A1's 6 GB (the docs' starting value for a
+    # database server) instead of the 128 MB default. On the bench at a year's data it halved the
+    # reads that reached the disk, which is slow on an A1, with no change in CPU or response times
+    # (api#98, docs/load-test-baseline.md). Postgres reads it only at start: a changed value takes
+    # effect when setup.sh recreates the container.
+    command: ["postgres", "-c", "shared_buffers=1536MB"]
     restart: unless-stopped
     shm_size: 128mb
     # POSTGRES_PASSWORD for the postgres superuser. setup.sh makes it on the server, and it never
