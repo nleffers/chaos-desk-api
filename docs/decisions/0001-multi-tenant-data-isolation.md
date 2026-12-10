@@ -1,6 +1,6 @@
 # 0001: Multi-tenant data isolation
 
-Status: accepted, Nov 26, 2026; updated Nov 27, Nov 29, Dec 1, Dec 3 (twice) and Dec 4.
+Status: accepted, Nov 26, 2026; updated Nov 27, Nov 29, Dec 1, Dec 3 (twice), Dec 4 and Dec 10.
 
 ## Context
 
@@ -111,6 +111,16 @@ Confirmed in api#70 (Dec 5), the query cache and the tenant:
 - **Correction:** this record and the code's comments said checkin always clears the tenant, and that `Tenant.switch!` always sets all three places. Both were sometimes false. `Tenant.apply` sets the tenant with `SELECT set_config(...)`, which Rails treats as a read, so with the query cache on (every request and job) an identical repeat was answered from memory. Checkout always reached Postgres (Rails attaches the thread's cache after the checkout callbacks), but checkin's clear ran with the cache attached, so after the first one every clear came from memory and idle connections kept their last company until the next checkout. `switch!(nil)` on a held connection did the same whenever a checkin had cached a clear since the last switch. Nothing leaked between requests, since every checkout sets the tenant for real; code that cleared the tenant and carried on with raw SQL on the same connection would have seen the old company's rows.
 - **The fix:** `Tenant.apply` runs `set_config` with the query cache off (`connection.uncached(dirties: false)`), so every checkout, checkin and switch reaches Postgres. `dirties: false` leaves the thread's other cached results alone; sending it as a write would also skip the cache, but every write empties every cache, so each checkout would throw the cache away.
 - **The regression spec** (`spec/tenancy/query_cache_spec.rb`, transactional tests off, query cache on, the real setting read through the PG connection underneath Rails): a held connection cleared after company 1; every idle connection cleared after several checkins; `switch!(nil)` on a held connection after a checkin had cached a clear, with the app role then unable to see that company. All three failed before the fix ("1", "1", and the company's ID) and pass after it.
+
+## At the target (api#91)
+
+Facts, Dec 10, 2026, for a later decision. The details and sources are in the traffic model's [Limits outside the app](../traffic-model.md#limits-outside-the-app-api91).
+
+- **The target's data doesn't fit one server's disk on the free allowance.** Three years is 132.9 GB of database (124 GB as Postgres reports it). An A1's boot volume is 50 GB by default, and Oracle's Always Free allows 200 GB for the whole account, boot volumes included.
+- **At the target's volume, a 50 GB volume fills in about 7–9 months** if raw emails average 1–5 KB, and in under a month at 25 KB. Each month adds 3.65 GB of database and 0.76 GB to the nightly backup's file. About 9 GB of the volume goes to the system, the Docker images, swap and Postgres's write-ahead log. Raw emails are held 30 days, about 1.5M at a time; their real size is unmeasured.
+- **With 150 GB** (the account's 200 GB less staging's 50 GB), production would fill in about 23–30 months.
+- **The nightly backup's file** has to fit on the same disk before it's uploaded. At three years it's 27.6 GB, and the dump holds the server's one core for about 46 minutes (on the bench).
+- **Nothing here changes this record's design.** One Postgres server still serves every company; the limit is the free disk, not the database.
 
 ## Consequences
 

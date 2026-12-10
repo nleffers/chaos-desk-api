@@ -1,6 +1,6 @@
 # 0009: Budget and cloud
 
-Status: accepted, Dec 2, 2026.
+Status: accepted, Dec 2, 2026; updated Dec 10.
 
 ## Context
 
@@ -53,6 +53,24 @@ Confirmed in api#55 (Dec 4), backups:
 - **B2, not R2** (decision K, Nick). B2's sign-up says "No credit card required". R2 is turned on through a checkout flow, and Cloudflare's billing policy asks for "a valid payment method before … enabling subscriptions", so it would almost certainly have meant a card on file.
 - **There's no B2 spending cap:** B2 doesn't allow one without a card. Without a card on file there's nothing to charge, which is this record's rule. What B2 does when a card-less account reaches its free limits is unverified; its API docs show non-paying accounts get a 403 past their daily transaction caps. Use is a few MB against 10 GB.
 - **Object Lock costs nothing extra** (Backblaze's Object Lock page).
+
+## At the target (api#91)
+
+Facts, Dec 10, 2026, for a later decision: where each free tier is reached by record 0001's target (500 companies, about 50,000 inbound emails and 50,000 replies a day). The details and sources are in the traffic model's [Limits outside the app](../traffic-model.md#limits-outside-the-app-api91).
+
+| Piece | Free allowance | Reached at |
+|---|---|---|
+| Resend | 100 emails a day, 3,000 a month | **About one company** at the target's volume. Past it, sends are refused (`429`), not queued |
+| Cloudflare Workers | 100,000 requests a day | Half the limit, if each inbound email counts as a request; Cloudflare's docs don't say. The Vue app's requests are free and unlimited |
+| Cloudflare Email Routing | 200 rules a domain, 25 MiB a message | Not reached: 2 rules a subdomain |
+| Oracle block storage | 200 GB for the account; 50 GB boot volumes | One server's 50 GB in about 7–9 months; the target's 3 years doesn't fit even in 150 GB |
+| Backblaze B2 | 10 GB for the account | **About 4 weeks**: each bucket keeps about 19 dumps, hidden ones included, and a dump grows 0.25 GB per million messages |
+
+- **Resend's published plans:**
+  - Pro, $20 a month for 50,000 emails (about 16 companies' worth);
+  - Scale, $825 a month for 1.5M, the target's volume.
+- **This record's rule** (nothing that can start charging without a decision) **still holds.** Resend refuses past its quota. B2 has no card on file, though what it does past 10 GB is still undocumented. Workers' free plan returns errors rather than charging.
+- **Each environment shares its provider's account with the other,** so staging's use counts against production's limits on Resend, Workers and B2.
 
 ## Consequences
 
