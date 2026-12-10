@@ -191,7 +191,7 @@ What the target needs from each outside service and from a server's disk, beside
 - **Downloads for a restore** are free "up to 3x their average monthly storage".
 - **Large files:**
   - The AWS CLI that `backup.sh` uses switches to a multipart upload for files over 8 MB (`multipart_threshold`, default 8MB), so production's dumps go up in parts once the database holds about 30,000 messages (at 0.25 GB per million), within the first day at the target's volume. B2 allows a single file up to 5 GB, and a multipart file up to 10 TB.
-  - `backup.sh`'s comment that `s3 cp` "sends only PutObject" was true of the small test dump, not of these.
+  - `backup.sh`'s comment said `s3 cp` "sends only PutObject". That was true of the small test dump, not of these, and the comment now says so.
   - The bucket's upload-only key has `writeFiles`, which B2's docs say allows "all of the APIs that are involved in uploading large files". That it covers B2's S3-style multipart calls is inferred, not tested. If it didn't, the backup would fail, and the alert for no backup in 26 hours would fire (record 0010).
 
 ### Unknown, and what would settle it
