@@ -1,6 +1,6 @@
 # 0003: Where the API runs
 
-Status: accepted, Nov 26, 2026; updated Nov 27.
+Status: accepted, Nov 26, 2026; updated Nov 27 and Dec 10.
 
 ## Context
 
@@ -38,7 +38,7 @@ To confirm while building: SSH by key only, with a deploy-only user for CI; only
 Confirmed in api#55 (Dec 4), backups (Week 2 decision K, Nick):
 
 - **Where:** Backblaze B2, one private bucket per environment (`chaosdesk-staging`, `chaosdesk-production`). Chosen over R2 because B2's sign-up needs no card (record 0009) and its keys can be upload-only, where R2's narrowest token can also read and list.
-- **What:** each night at 03:30 UTC (spread over 15 minutes; a missed run happens after the next boot), a systemd timer installed by `deploy/setup.sh` runs `deploy/backup.sh` as the deploy user. It takes `pg_dump --format=custom` as the Postgres superuser inside the container (a superuser bypasses row-level security, so every company is in the dump; checked), encrypts it with age to a public key whose private half only Nick holds, and uploads it to `daily/`, and on Sundays to `weekly/` too. The unencrypted dump never touches the disk. The upload is AWS's own CLI from its Docker image, pinned to 2.43.2.
+- **What:** each night at 03:30 UTC (spread over 15 minutes; a missed run happens after the next boot), a systemd timer installed by `deploy/setup.sh` runs `deploy/backup.sh` as the deploy user. It takes `pg_dump --format=custom --compress=zstd` as the Postgres superuser inside the container (a superuser bypasses row-level security, so every company is in the dump; checked), encrypts it with age to a public key whose private half only Nick holds, and uploads it to `daily/`, and on Sundays to `weekly/` too. The unencrypted dump never touches the disk. The upload is AWS's own CLI from its Docker image, pinned to 2.43.2.
 - **The key is a classic X25519 age key.** Ubuntu 24.04's age 1.1.1, on the servers, can't encrypt to the post-quantum hybrid keys that age 1.4's `age-keygen` makes by default, so the key was made with `-pq=false`, and a deploy refuses any other shape.
 - **The server can upload but not read.** Each bucket's key has only `listBuckets`, `listAllBucketNames` and `writeFiles`, made with the B2 CLI: the web console's "Write Only" also grants `deleteFiles`, `bypassGovernance` and rights to change lifecycle and lock settings. Against the real staging bucket, the key's download got 403 and its list "not entitled".
 - **Old copies:** B2 lifecycle rules hide `daily/` after 7 days and `weekly/` after 28, and delete hidden files 7 days later. Nothing on the server deletes anything remote.
@@ -46,6 +46,7 @@ Confirmed in api#55 (Dec 4), backups (Week 2 decision K, Nick):
 - **No spending cap:** B2 won't set a data cap without a card on file. With no card it has nothing to charge, which keeps record 0009; what it does when a card-less account reaches the free 10 GB is unverified. A dump was about 120K in testing.
 - **Restore:** `deploy/restore.sh`, on a server that has been deployed at least once. On Nick's Mac, `age --decrypt … | ssh deploy@<server> /srv/chaosdesk/deploy/restore.sh --replace`: the private key stays on the Mac, and the dump goes through SSH into `pg_restore` without touching the server's disk. It takes the deploy lock, stops the app, recreates the database owned by chaosdesk_owner, restores in one transaction, re-applies `db/grants.sql` and runs `bin/db-verify` from the deployed image, and starts the app again however it ends.
 - **Tested** on throwaway Ubuntu 24.04 ARM machines (setup, deploys, backups to an S3 stand-in, a restore over SSH, a deploy on the restored database); and against the real staging bucket: an upload with Object Lock on, the refusals above, and Nick decrypting the file on his Mac.
+- **Compressed with zstd** (api#109, Dec 10), not `pg_dump`'s default gzip. On the load-test bench at `month` (3.0M messages), the encrypted dump was 0.56 GB in 15 s with zstd, against 0.75 GB in 70 s with gzip. Each dump was restored through `restore.sh --replace` on the bench, with the same row counts after, `bin/db-verify` passing, and a k6 smoke run with no failures. Both restores took 54 s, so the restore doesn't get slower. `pg_restore` reads the method from the dump itself, so gzip backups made before the change still restore as they are.
 - **Still to do:** the restore drill on staging, once the staging VM exists (api#55 stays open).
 
 ## Consequences

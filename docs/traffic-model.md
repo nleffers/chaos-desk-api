@@ -103,8 +103,8 @@ What the target needs from each outside service and from a server's disk, beside
 | Outbound mail (Resend) | 100 a day, 3,000 a month | about 50,000 a day | **About one company** at the target's volume (100 replies a day each) |
 | Inbound mail (Cloudflare Workers) | 100,000 requests a day | about 50,000 a day | Half the limit, **if** each email counts as a request; Cloudflare's docs don't say |
 | Inbound mail (Email Routing) | 200 rules a domain, 25 MiB a message | 2 rules a subdomain | Not reached |
-| One server's disk (Oracle) | 50 GB boot volume; 200 GB for the whole account | 3.65 GB a month, plus 30 days of raw emails and the nightly backup's file | **About 7–9 months**, if raw emails average 1–5 KB; under a month at 25 KB |
-| Backups (Backblaze B2) | 10 GB for the account | about 19 copies of a dump that grows 0.76 GB a month | **About 4 weeks** |
+| One server's disk (Oracle) | 50 GB boot volume; 200 GB for the whole account | 3.65 GB a month, plus 30 days of raw emails and the nightly backup's file | **About 7.5–9 months**, if raw emails average 1–5 KB; under a month at 25 KB |
+| Backups (Backblaze B2) | 10 GB for the account | about 19 copies of a dump that grows 0.56 GB a month | **About 5 weeks** |
 
 ### Outbound mail: Resend
 
@@ -152,45 +152,55 @@ What the target needs from each outside service and from a server's disk, beside
   That leaves about **41 GB** of a 50 GB volume.
 - **What grows,** at the target's volume:
   - **The database:** 1.21 GB per million messages, so 3.65 GB a month.
-  - **The nightly backup's file:** `backup.sh` writes the encrypted dump to the server's disk before uploading it, then deletes it. So the disk needs room for one dump: 0.25 GB per million messages (below), or 0.76 GB a month.
+  - **The nightly backup's file:** `backup.sh` writes the encrypted dump to the server's disk before uploading it, then deletes it. So the disk needs room for one dump: about 0.19 GB per million messages with zstd (below), or 0.56 GB a month.
   - **Raw emails:** Action Mailbox keeps each one for 30 days (record 0001), so about 1.5M at a time. Their database rows add about 1 KB each, about 1.5 GB (from the bench's 2,957 k6 emails). The raw files themselves depend on the emails, and real ones haven't been measured. The k6 test emails average 1.1 KB, a floor. Real email usually carries headers, an HTML copy of the text and sometimes attachments, so it's bigger.
 
-**When a 50 GB volume fills,** at the target's volume from the first day. The database and the backup's file grow by 4.4 GB a month together:
+**When a 50 GB volume fills,** at the target's volume from the first day. The database and the backup's file grow by 4.2 GB a month together:
 
 | Raw emails average | Raw emails held (30 days) | Room left for the database and the backup | Full after |
 |---|---|---|---|
-| 1.1 KB (the k6 floor) | 1.7 GB | 38 GB | about 8.5 months |
-| 5 KB | 7.5 GB | 32 GB | about 7 months |
+| 1.1 KB (the k6 floor) | 1.7 GB | 38 GB | about 9 months |
+| 5 KB | 7.5 GB | 32 GB | about 7.5 months |
 | 25 KB | 37.5 GB | 2 GB | under a month |
 | 100 KB | 150 GB | none | doesn't fit |
 
-**With the whole account's 200 GB,** with staging kept at 50 GB, production could have 150 GB: about 30 months at 1–5 KB, and 23 at 25 KB. Three years of data with its backup file is 160 GB, so **the target doesn't fit one server's disk within the free allowance**, at any raw email size.
+**With the whole account's 200 GB,** with staging kept at 50 GB, production could have 150 GB: about 31–33 months at 1–5 KB, and 24 at 25 KB. Three years of data with its backup file is about 153 GB, so **the target doesn't fit one server's disk within the free allowance**, at any raw email size.
 
 ### Backups: Backblaze B2
 
-- **Measured:** `backup.sh`'s own dump (`pg_dump --format=custom` as the superuser, encrypted with `age`), counted on the bench without being kept:
+- **Measured:** `backup.sh`'s own dump (`pg_dump --format=custom` as the superuser, encrypted with `age`), counted on the bench without being kept. First with the default compression, gzip (api#91):
 
   | Data | Messages | Encrypted dump | Time | CPU |
   |---|---|---|---|---|
   | `month` | 3.0M | 0.75 GB | 75 s | 97% of the core |
-  | `three_years` | 109.5M | **27.6 GB** | **46 minutes** | 99% of the core |
+  | `three_years` | 109.5M | 27.6 GB | 46 minutes | 99% of the core |
 
-  - **0.25 GB per million messages,** a fifth of the database: the custom format leaves out indexes and compresses the rest. Both sizes give the same figure, so it grows in step with the messages.
+  - **0.25 GB per million messages** with gzip, a fifth of the database. Mostly that's compression of the message text: indexes, which the dump leaves out, are only about a tenth of the database (at `month`). Both sizes give the same figure, so it grows in step with the messages.
   - Encryption adds 0.02%.
-  - At the target's 3 years, the nightly backup holds the A1's one core for about 46 minutes. That's the bench's time; an A1's core may be slower.
+- **With zstd** (api#109; `backup.sh` uses it since), at `month`, Dec 10:
+
+  | Compression | Encrypted dump | Time, the core at 99% |
+  |---|---|---|
+  | gzip (the default) | 0.75 GB | 70.5 s |
+  | gzip, level 9 | 0.75 GB | 79.3 s |
+  | **zstd** | **0.56 GB** | **15.2 s** |
+  | lz4 | 1.10 GB | 15.3 s |
+
+  - **About 0.19 GB per million messages,** a quarter smaller than gzip, and 4.6 times faster.
+  - **At the target's 3 years, scaled from `month`** (not measured): about **20.5 GB**, holding the A1's one core for about **10 minutes**. That's the bench's speed; an A1's core may be slower.
 - **The free allowance:** "First 10GB storage is always free", for the whole account. Staging's bucket and production's share it.
 - **Hidden copies count:** a file that lifecycle has hidden is still stored, and the docs say such files "continue to count as part of your Backblaze B2 storage amount" until they're deleted.
   - Our rules (record 0003) hide `daily/` after 7 days and `weekly/` after 28, then delete hidden files 7 days later. So a daily copy is stored for 14 days and a weekly one for 35.
   - Each bucket therefore holds about **14 daily and 5 weekly copies: about 19 dumps.**
-- **Where it's reached: about 4 weeks** at the target's volume. The 19 copies aren't the same size, since older ones were made when there was less data.
-  - The data grows by about 100,000 messages a day, so the dump made on day *t* is about 0.025 × *t* GB.
-  - The 14 daily copies (days *t* back to *t*−13) come to 0.025 × (14*t* − 91) GB. The 5 weekly copies, at the soonest (a Sunday: days *t*, *t*−7, … *t*−28), come to 0.025 × (5*t* − 70) GB.
-  - Together, 0.025 × (19*t* − 161) GB, which reaches 10 GB at about day 30. Staging's bucket shares the 10 GB, so it's a little sooner.
-  - A single dump passes 10 GB on its own at about 40M messages, about 13 months.
+- **Where it's reached: about 5 weeks** at the target's volume, with zstd. The 19 copies aren't the same size, since older ones were made when there was less data.
+  - The data grows by about 100,000 messages a day, so the dump made on day *t* is about 0.0187 × *t* GB.
+  - The 14 daily copies (days *t* back to *t*−13) come to 0.0187 × (14*t* − 91) GB. The 5 weekly copies, at the soonest (a Sunday: days *t*, *t*−7, … *t*−28), come to 0.0187 × (5*t* − 70) GB.
+  - Together, 0.0187 × (19*t* − 161) GB, which reaches 10 GB at about day 37. Staging's bucket shares the 10 GB, so it's a little sooner. With gzip it was about day 30.
+  - A single dump passes 10 GB on its own at about 53M messages, about 18 months.
 - **Past 10 GB:** what B2 does to an account with no card on file is still undocumented (record 0009).
 - **Downloads for a restore** are free "up to 3x their average monthly storage".
 - **Large files:**
-  - The AWS CLI that `backup.sh` uses switches to a multipart upload for files over 8 MB (`multipart_threshold`, default 8MB), so production's dumps go up in parts once the database holds about 30,000 messages (at 0.25 GB per million), within the first day at the target's volume. B2 allows a single file up to 5 GB, and a multipart file up to 10 TB.
+  - The AWS CLI that `backup.sh` uses switches to a multipart upload for files over 8 MB (`multipart_threshold`, default 8MB), so production's dumps go up in parts once the database holds about 40,000 messages (at 0.19 GB per million), within the first day at the target's volume. B2 allows a single file up to 5 GB, and a multipart file up to 10 TB.
   - `backup.sh`'s comment said `s3 cp` "sends only PutObject". That was true of the small test dump, not of these, and the comment now says so.
   - The bucket's upload-only key has `writeFiles`, which B2's docs say allows "all of the APIs that are involved in uploading large files". That it covers B2's S3-style multipart calls is inferred, not tested. If it didn't, the backup would fail, and the alert for no backup in 26 hours would fire (record 0010).
 

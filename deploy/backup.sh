@@ -8,6 +8,9 @@
 # What it does:
 #   1. pg_dump, in custom format, as the Postgres superuser inside the container. A superuser
 #      bypasses row-level security, so every company's rows are in the dump (record 0001).
+#      Compressed with zstd, not the default gzip: a quarter smaller and over four times faster
+#      (api#109). pg_restore reads the method from the dump itself, so older gzip dumps still
+#      restore with restore.sh as they are.
 #   2. Encrypts it with age to the public key in BACKUP_AGE_RECIPIENT as it's written. Only Nick
 #      holds the private key, so this server can make backups but can't read them, and the
 #      unencrypted dump never touches the disk.
@@ -103,7 +106,7 @@ log "Dumping $DATABASE"
 # -T: no terminal, so the dump goes through the pipe untouched. pipefail makes a failed pg_dump fail
 # the script, even though age, at the end of the pipe, succeeded. PGAPPNAME names its session.
 docker compose -f "$POSTGRES_COMPOSE" exec -T -e PGAPPNAME="$DUMP_NAME" postgres \
-  pg_dump -U postgres --format=custom "$DATABASE" |
+  pg_dump -U postgres --format=custom --compress=zstd "$DATABASE" |
   age --encrypt --recipient "$recipient" --output "$file"
 [ -s "$file" ] || die "the encrypted dump is empty"
 log "Encrypted dump: $(du -h "$file" | cut -f1)"
