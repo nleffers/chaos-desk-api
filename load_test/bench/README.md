@@ -40,7 +40,7 @@ orbctl run -m chaosdesk-bench -u deploy /srv/chaosdesk/fake-resend/generate.sh c
 
 ## Measuring it
 
-[sample.sh](sample.sh) reads the machine's CPU and memory from its cgroup, and the job queue and Postgres's numbers, every 5 seconds, as CSV. `load_test/k6/run.sh` starts it for every run, piped in through `orbctl`, so it needn't be on the bench. Grafana's node exporter sees the whole OrbStack VM on the bench (9 cores, 16 GB), so its CPU and memory panels don't show the machine's limits; Grafana's Rails panels are right.
+[sample.sh](sample.sh) reads the machine's CPU, memory and disk reads and writes from its cgroup, and the job queue and Postgres's numbers, every 5 seconds, as CSV. `load_test/k6/run.sh` starts it for every run, piped in through `orbctl`, so it needn't be on the bench. Grafana's node exporter sees the whole OrbStack VM on the bench (9 cores, 16 GB), so its CPU and memory panels don't show the machine's limits; Grafana's Rails panels are right.
 
 ## Reaching it
 
