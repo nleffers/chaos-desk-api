@@ -13,5 +13,5 @@ This repo also holds the records that span both repos; the Vue repo's README lin
 - [0007: Two repos](0007-two-repos.md) (a third, for the Email Worker, since Dec 3)
 - [0008: Backend and database](0008-backend-and-database.md)
 - [0009: Budget and cloud](0009-budget-and-cloud.md)
-- [0010: Metrics](0010-metrics.md) (proposed)
+- [0010: Metrics](0010-metrics.md)
 - [0011: Reaching the scale target](0011-reaching-the-scale-target.md)

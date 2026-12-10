@@ -30,7 +30,11 @@ WORK="$ROOT/backups"
 POSTGRES_COMPOSE="$ROOT/postgres/compose.yaml"
 DATABASE=chaos_desk_api_production
 # AWS's own CLI, pinned. It runs in Docker, which the server already has, so nothing else is
-# installed. 2.43.2 was checked on ARM: `s3 cp` sends only PutObject, so an upload-only key works.
+# installed. 2.43.2 was checked on ARM with a small dump: `s3 cp` sent only PutObject, so an
+# upload-only key worked. Over 8 MB (its multipart_threshold) it uploads in parts instead, which a
+# real database's dump soon is. B2's docs say the key's writeFiles covers large-file uploads; that
+# it covers the S3-style multipart calls is untested (api#91). If not, the upload fails, and the
+# 26-hour no-backup alert fires (record 0010).
 AWS_CLI_IMAGE=amazon/aws-cli:2.43.2
 
 log() { printf '==> %s\n' "$*"; }
