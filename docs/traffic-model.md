@@ -104,7 +104,7 @@ What the target needs from each outside service and from a server's disk, beside
 | Inbound mail (Cloudflare Workers) | 100,000 requests a day | about 50,000 a day | Half the limit, **if** each email counts as a request; Cloudflare's docs don't say |
 | Inbound mail (Email Routing) | 200 rules a domain, 25 MiB a message | 2 rules a subdomain | Not reached |
 | One server's disk (Oracle) | 50 GB boot volume; 200 GB for the whole account | 3.65 GB a month, plus 30 days of raw emails and the nightly backup's file | **About 7–9 months**, if raw emails average 1–5 KB; under a month at 25 KB |
-| Backups (Backblaze B2) | 10 GB for the account | about 19 copies of a dump that grows 0.76 GB a month | **About 3 weeks** |
+| Backups (Backblaze B2) | 10 GB for the account | about 19 copies of a dump that grows 0.76 GB a month | **About 4 weeks** |
 
 ### Outbound mail: Resend
 
@@ -127,7 +127,7 @@ What the target needs from each outside service and from a server's disk, beside
 - **Workers' free plan** has "a daily request limit of 100,000 requests, resetting at midnight UTC". Past it, Cloudflare returns error 1027.
 - **Whether an email counts:** Cloudflare's docs don't say whether a run of an Email Worker counts as a request. The pricing page says only: "Only requests that hit a Worker will count against your limits and your bill."
   - If each email counts as one, the target's 50,000 a day is half the limit. The limit is reached at about 1,000 companies at the target's volume, or sooner if staging is busy, since it's the same account.
-  - What happens to email past the limit isn't documented either. The Email Worker turns any failure into a temporary one, so the sender would retry (how-it-works piece 22). That's inferred, not tested.
+  - What happens to email past the limit isn't documented either. Past it, Cloudflare doesn't run the Worker, so the Worker's own handling, which turns any failure into a temporary one so the sender retries (how-it-works piece 22), doesn't apply: that covers only failures inside its code. What Cloudflare tells the sending server then is unknown.
 - **The Vue app doesn't count:** "Requests to static assets are free and unlimited", and the app's Worker has no script, only files (`wrangler.jsonc` in the frontend repo).
 - **CPU time:** 10 ms per run on the free plan. Cloudflare's Email Routing page warns that "complex handlers may exceed these limits and fail to process a message". Our Worker reads the email and posts it on; how much CPU that takes for a large email is unmeasured.
 - **Email Routing:**
@@ -182,7 +182,11 @@ What the target needs from each outside service and from a server's disk, beside
 - **Hidden copies count:** a file that lifecycle has hidden is still stored, and the docs say such files "continue to count as part of your Backblaze B2 storage amount" until they're deleted.
   - Our rules (record 0003) hide `daily/` after 7 days and `weekly/` after 28, then delete hidden files 7 days later. So a daily copy is stored for 14 days and a weekly one for 35.
   - Each bucket therefore holds about **14 daily and 5 weekly copies: about 19 dumps.**
-- **Where it's reached:** 10 GB ÷ 19 is about 0.53 GB per dump, which is about 2.1M messages. That's **about 3 weeks** at the target's volume. A single dump passes 10 GB on its own at about 40M messages, about 13 months.
+- **Where it's reached: about 4 weeks** at the target's volume. The 19 copies aren't the same size, since older ones were made when there was less data.
+  - The data grows by about 100,000 messages a day, so the dump made on day *t* is about 0.025 × *t* GB.
+  - The 14 daily copies (days *t* back to *t*−13) come to 0.025 × (14*t* − 91) GB. The 5 weekly copies, at the soonest (a Sunday: days *t*, *t*−7, … *t*−28), come to 0.025 × (5*t* − 70) GB.
+  - Together, 0.025 × (19*t* − 161) GB, which reaches 10 GB at about day 30. Staging's bucket shares the 10 GB, so it's a little sooner.
+  - A single dump passes 10 GB on its own at about 40M messages, about 13 months.
 - **Past 10 GB:** what B2 does to an account with no card on file is still undocumented (record 0009).
 - **Downloads for a restore** are free "up to 3x their average monthly storage".
 - **Large files:**

@@ -64,7 +64,7 @@ Facts, Dec 10, 2026, for a later decision: where each free tier is reached by re
 | Cloudflare Workers | 100,000 requests a day | Half the limit, if each inbound email counts as a request; Cloudflare's docs don't say. The Vue app's requests are free and unlimited |
 | Cloudflare Email Routing | 200 rules a domain, 25 MiB a message | Not reached: 2 rules a subdomain |
 | Oracle block storage | 200 GB for the account; 50 GB boot volumes | One server's 50 GB in about 7–9 months; the target's 3 years doesn't fit even in 150 GB |
-| Backblaze B2 | 10 GB for the account | **About 3 weeks**: each bucket keeps about 19 dumps, hidden ones included, and a dump grows 0.25 GB per million messages |
+| Backblaze B2 | 10 GB for the account | **About 4 weeks**: each bucket keeps about 19 dumps, hidden ones included, and a dump grows 0.25 GB per million messages |
 
 - **Resend's published plans:**
   - Pro, $20 a month for 50,000 emails (about 16 companies' worth);
