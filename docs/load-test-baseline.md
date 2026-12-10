@@ -66,6 +66,8 @@ Each alone, on an otherwise idle bench, measured with `curl` from the Mac. For `
 
 The Vue app loads the list with one `GET /tickets` (traffic model, "What each screen asks the API"), so a fix changes both repositories. The API side is api#97; [After paging](#after-paging-api97) has its results.
 
+api#104 then removed the full list: a plain `GET /tickets` returns the first page too, so no request to the list grows with the data.
+
 ### 2. Postgres ran on its default settings (didn't stop the target; `shared_buffers` set to 1.5 GB by api#98)
 
 `deploy/postgres/compose.yaml` set none of Postgres's memory settings, so it used the defaults: `shared_buffers` 128 MB on a 6 GB server, `work_mem` 4 MB, `effective_cache_size` 4 GB. With `year` data Postgres found about 9% of its reads in its own cache, and with `three_years` 5–14%. How much of the slowness that explains is unmeasured: the ticket list's own cost (finding 1) is larger, and has to be fixed first to see what's left. After paging, Postgres found 78–93% of its reads in its own cache at `year` and about 90% at `three_years`, with the core about 30% busy: the defaults no longer stand in the target's way at these sizes.

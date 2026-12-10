@@ -32,7 +32,7 @@ RSpec.describe "Tickets", type: :request do
     get "/tickets"
 
     expect(response).to have_http_status(:ok)
-    expect(response.parsed_body).to eq("tickets" => [])
+    expect(response.parsed_body).to eq("tickets" => [], "next_before" => nil)
   end
 
   it "returns only the signed-in company's tickets, newest first, with their customer, status and assignee" do
@@ -83,7 +83,8 @@ RSpec.describe "Tickets", type: :request do
     expect(ticket_subjects).to eq([ "Printer on fire" ])
   end
 
-  # Paged (api#97): keyset pages, newest first, with next_before for the next one.
+  # Paged (api#97): keyset pages, newest first, with next_before for the next one. A plain request is
+  # the first page (api#104).
   describe "paged" do
     let!(:tickets) { Array.new(5) { |i| create_ticket!(company: acme, subject: "Ticket #{i + 1}") } }
 
@@ -128,12 +129,14 @@ RSpec.describe "Tickets", type: :request do
       expect(response.parsed_body["next_before"]).to be_nil
     end
 
-    it "returns each ticket as the full list does" do
-      get "/tickets", params: { limit: 1 }
-      paged = response.parsed_body["tickets"].first
+    it "returns the first page for a plain request" do
+      stub_const("TicketsController::PAGE_SIZE", 2)
 
       get "/tickets"
-      expect(response.parsed_body["tickets"].first).to eq(paged)
+
+      expect(response).to have_http_status(:ok)
+      expect(ticket_ids).to eq([ tickets[4].id, tickets[3].id ])
+      expect(response.parsed_body["next_before"]).to eq(tickets[3].id)
     end
 
     it "caps the page size" do

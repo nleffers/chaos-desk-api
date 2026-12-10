@@ -10,15 +10,12 @@ class TicketsController < ApplicationController
   # Authentication has set the tenant, so acts_as_tenant scopes the query and RLS filters it again
   # in Postgres (record 0001).
   #
-  # Paged (api#97) when asked with limit or before: ?limit=50 is the newest 50, ?limit=50&before=123
-  # the 50 newest older than ticket 123 (keyset paging: each page reads its rows straight off the
-  # (company_id, id) index, as cheap deep in the list as at the top). next_before is the id to ask
-  # with for the next page, or null at the end. With neither, every ticket, as the previous frontend
-  # release expects (record 0006); that goes a release after the Vue app pages (frontend#48).
+  # Always a page (api#97, api#104): ?limit=50 is the newest 50, ?limit=50&before=123 the 50 newest
+  # older than ticket 123, and a plain request is the first page, as ?limit=50 (keyset paging: each
+  # page reads its rows straight off the (company_id, id) index, as cheap deep in the list as at the
+  # top). next_before is the id to ask with for the next page, or null at the end.
   def index
     tickets = Ticket.includes(:customer, :assignee).order(id: :desc)
-    return render json: { tickets: tickets.map { |ticket| ticket_json(ticket) } } unless paged?
-
     limit = page_param(:limit, PAGE_SIZE)
     before = page_param(:before, nil)
     return render json: { error: BAD_PAGE }, status: :bad_request if [ limit, before ].include?(:invalid)
@@ -85,10 +82,6 @@ class TicketsController < ApplicationController
   end
 
   private
-    def paged?
-      params.key?(:limit) || params.key?(:before)
-    end
-
     # A whole number above 0, the default when it isn't sent, or :invalid. Digits only (Integer()
     # would also take "0x10"), and at most 18 of them, so it always fits Postgres's bigint.
     def page_param(key, default)
