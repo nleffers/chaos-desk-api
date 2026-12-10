@@ -35,7 +35,7 @@ From the Vue app's code (Dec 7). The app doesn't poll: requests happen only when
 | The agent | Requests |
 |---|---|
 | Opens the app | `GET /session`, once |
-| Looks at the ticket list | `GET /tickets`: every ticket. Once paged (api#97 in the API, frontend#48 in the app): `GET /tickets?limit=50`, then `?limit=50&before=<id>` for each older page (A11) |
+| Looks at the ticket list | `GET /tickets?limit=50`, then `?limit=50&before=<id>` for each older page (A11; api#97 in the API, frontend#48 in the app). Before those, `GET /tickets` returned every ticket. Since api#104 a plain `GET /tickets` returns the same first page |
 | Opens a ticket | `GET /tickets/:id` and `GET /users` (the assignee picker), together |
 | Replies | `POST /tickets/:id/messages` |
 | Changes status or assignee | `PATCH /tickets/:id` |

@@ -1,6 +1,6 @@
 # 0006: The compatibility rule
 
-Status: accepted, Dec 2, 2026.
+Status: accepted, Dec 2, 2026; updated Dec 10.
 
 ## Context
 
@@ -31,6 +31,17 @@ Status: accepted, Dec 2, 2026.
 
   Adding endpoints, optional fields and new values is fine.
 - **How it's checked:** Playwright, when the end-to-end tests arrive. The Vue repo's CI runs the *previous* released frontend build against the *new* API. That tests the promise itself: an old frontend against a new API. Until then, the rule is kept by review, and by the expand-only migrations, which the deploy depends on anyway.
+
+## Settled while building
+
+**api#104 (Dec 10): the full ticket list went one frontend release early.**
+
+- **What the rule asked for:** the plain `GET /tickets`, which returned every ticket, stays until no supported frontend uses it. Paging reached production in frontend#48 (`5f10b22`), but the release before it (`0c51208`), which a `wrangler rollback` returns to, still asked for the full list. So the rule waited for one more frontend release.
+- **Why it didn't wait:** on Dec 10 no other frontend change was coming, so that release had no date. Nick dropped the wait.
+- **What a rollback to `0c51208` does now,** read from its code, not run:
+  - its list shows the 50 newest tickets and ignores `next_before`;
+  - nothing errors;
+  - older tickets still open from a direct link, but can't be reached from the list.
 
 ## Consequences
 
