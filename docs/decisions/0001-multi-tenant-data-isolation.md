@@ -117,9 +117,9 @@ Confirmed in api#70 (Dec 5), the query cache and the tenant:
 Facts, Dec 10, 2026, for a later decision. The details and sources are in the traffic model's [Limits outside the app](../traffic-model.md#limits-outside-the-app-api91).
 
 - **The target's data doesn't fit one server's disk on the free allowance.** Three years is 132.9 GB of database (124 GB as Postgres reports it). An A1's boot volume is 50 GB by default, and Oracle's Always Free allows 200 GB for the whole account, boot volumes included.
-- **At the target's volume, a 50 GB volume fills in about 7–9 months** if raw emails average 1–5 KB, and in under a month at 25 KB. Each month adds 3.65 GB of database and 0.76 GB to the nightly backup's file. About 9 GB of the volume goes to the system, the Docker images, swap and Postgres's write-ahead log. Raw emails are held 30 days, about 1.5M at a time; their real size is unmeasured.
-- **With 150 GB** (the account's 200 GB less staging's 50 GB), production would fill in about 23–30 months.
-- **The nightly backup's file** has to fit on the same disk before it's uploaded. At three years it's 27.6 GB, and the dump holds the server's one core for about 46 minutes (on the bench).
+- **At the target's volume, a 50 GB volume fills in about 7.5–9 months** if raw emails average 1–5 KB, and in under a month at 25 KB. Each month adds 3.65 GB of database and 0.56 GB to the nightly backup's file (zstd since api#109; 0.76 GB with gzip). About 9 GB of the volume goes to the system, the Docker images, swap and Postgres's write-ahead log. Raw emails are held 30 days, about 1.5M at a time; their real size is unmeasured.
+- **With 150 GB** (the account's 200 GB less staging's 50 GB), production would fill in about 24–33 months.
+- **The nightly backup's file** has to fit on the same disk before it's uploaded. At three years it's about 20.5 GB, and the dump holds the server's one core for about 10 minutes, with zstd (api#109), scaled from `month` on the bench. With gzip it measured 27.6 GB and 46 minutes.
 - **Nothing here changes this record's design.** One Postgres server still serves every company; the limit is the free disk, not the database.
 
 ## Consequences
