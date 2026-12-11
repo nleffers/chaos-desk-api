@@ -1,6 +1,6 @@
 # 0001: Multi-tenant data isolation
 
-Status: accepted, Nov 26, 2026; updated Nov 27, Nov 29, Dec 1, Dec 3 (twice), Dec 4 and Dec 10.
+Status: accepted, Nov 26, 2026; updated Nov 27, Nov 29, Dec 1, Dec 3 (twice), Dec 4, Dec 10 and Dec 11.
 
 ## Context
 
@@ -74,6 +74,7 @@ Confirmed in api#51 (Dec 3):
 - `SupportMailbox` sets the tenant with `Tenant.switch!` after the lookup, creates the customer, ticket and message in one transaction, and clears the tenant in an `ensure` before `process` returns. That order matters: Action Mailbox marks the email delivered after `process`, and that update queues the incineration job. A tenant still set then would ride along with the job, the job would fail to load its company 30 days later, and it would be quietly discarded (its `discard_on ActiveRecord::RecordNotFound` matches `TenantNotFound`'s cause), leaving the raw email undeleted.
 - Action Mailbox's `RoutingJob` and `IncinerationJob` inherit `ActiveJob::Base`, not `ApplicationJob`, so `config/initializers/action_mailbox.rb` gives them `DropsCarriedTenant` too. Each safeguard has its own spec, and each spec fails without its safeguard (checked Dec 3).
 - Action Mailbox's and Active Storage's tables have no `company_id` and no RLS: an inbound email belongs to no company until the mailbox reads it. Raw emails from every company sit in one table and on one disk, reachable by the app role, read only by the mailbox, and deleted after 30 days. Active Storage's file-serving routes are off (`config.active_storage.draw_routes = false`), so nothing serves them over HTTP.
+- A duplicate delivery of the same email (same `Message-ID` and contents) is dropped, but Action Mailbox uploads its raw email before finding that out, so the upload is left attached to nothing (api#110, seen on the load-test bench Dec 10). `UnattachedBlobsCleanupJob` purges unattached blobs every night once they're 2 days old: Rails' own pattern from the Active Storage guide. It runs with no tenant, like the incineration.
 
 Confirmed in api#54 (Dec 3):
 
