@@ -1,6 +1,6 @@
 # 0009: Budget and cloud
 
-Status: accepted, Dec 2, 2026; updated Dec 10.
+Status: accepted, Dec 2, 2026; updated Dec 10 and Dec 11.
 
 ## Context
 
@@ -69,6 +69,12 @@ Facts, Dec 10, 2026, for a later decision: where each free tier is reached by re
 - **Resend's published plans:**
   - Pro, $20 a month for 50,000 emails (about 16 companies' worth);
   - Scale, $825 a month for 1.5M, the target's volume.
+- **What paying would take for the other three** (checked Dec 11; details and sources in the traffic model's [What paying would take](../traffic-model.md#what-paying-would-take)):
+  - **Workers Paid,** $5 a month: no daily limit, 10M requests a month included against the target's 1.5M, and 30 seconds of CPU per run instead of 10 ms;
+  - **Oracle Pay As You Go:** storage past the free 200 GB at about $0.0425 per GB a month, so about $0.60–2.15 a month at the target's 3 years;
+  - **B2 pay as you go:** about $0.81 a month at 1 year and $2.61 at 3 years.
+  - Each needs a card on file. Workers and B2 offer an optional hard cap; Oracle's budgets only send alerts.
+  - With Resend's Scale plan, the target's outside services come to about $835 a month, nearly all of it Resend.
 - **This record's rule** (nothing that can start charging without a decision) **still holds.** Resend refuses past its quota. B2 has no card on file, though what it does past 10 GB is still undocumented. Workers' free plan returns errors rather than charging.
 - **Each environment shares its provider's account with the other,** so staging's use counts against production's limits on Resend, Workers and B2.
 
