@@ -1,6 +1,6 @@
 # 0009: Budget and cloud
 
-Status: accepted, Dec 2, 2026; updated Dec 10 and Dec 11.
+Status: accepted, Dec 2, 2026; updated Dec 10, Dec 11 and Dec 14.
 
 ## Context
 
@@ -29,7 +29,7 @@ Status: accepted, Dec 2, 2026; updated Dec 10 and Dec 11.
 | Backups | Backblaze B2, free plan: the first 10 GB (decision K, Dec 4, api#55; record 0003) | Free: no card on file, so nothing can be charged |
 | Metrics | Grafana Cloud, free plan (record 0010) | Free |
 
-**How it maps onto AWS.** The goal is that moving to AWS is a redeploy, not a redesign (record 0003). Most pieces map across one for one. Some would need redesigning to get there: secrets and server access work differently on AWS, and two pieces have a managed option that would change the design (RDS for Postgres, a load balancer for Caddy). The AWS names are given for orientation; they weren't checked against AWS's documentation when this was written.
+**How it maps onto AWS.** The goal is that moving to AWS is a redeploy, not a redesign (record 0003). Most pieces map across one for one. Some would need redesigning to get there: secrets and server access work differently on AWS, and two pieces have a managed option that would change the design (RDS for Postgres, a load balancer for Caddy). The AWS names were checked against AWS's documentation on Dec 14 (api#120); [How this would run on AWS](../aws.md) has each piece in full, with costs.
 
 | Here | On AWS |
 |---|---|
@@ -37,14 +37,14 @@ Status: accepted, Dec 2, 2026; updated Dec 10 and Dec 11.
 | Postgres in a container on the VM | RDS (managed Postgres), or Postgres on EC2 as here |
 | Backblaze B2 backups | S3 |
 | CI's access to the servers (an SSH key in GitHub's secrets) | CI signs in to AWS with a short-lived IAM role (GitHub's OIDC login) instead of a stored key |
-| The app's secrets (GitHub environment secrets, written to env files) | Secrets Manager |
+| The app's secrets (GitHub environment secrets, written to env files) | Secrets Manager or Parameter Store |
 | SSH to the server | Systems Manager Session Manager, or SSH as here |
 | Cloudflare DNS | Route 53 |
 | Resend | SES |
 | GHCR | ECR |
 | Caddy (HTTPS, traffic switching) | An Application Load Balancer with ACM certificates, or Caddy on EC2 as here |
 
-A fuller write-up, "How this would run on AWS", is planned. It isn't written yet, and this record will link to it when it is.
+The fuller write-up is [How this would run on AWS](../aws.md) (api#120, Dec 14). In short: only the servers are tied to Oracle, so the smallest move is two EC2 servers, about $94 a month at today's size. Inbound email on SES, and Postgres on RDS, would need some redesign.
 
 ## Settled while building
 
