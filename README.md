@@ -88,7 +88,7 @@ The [results](docs/load-test-baseline.md), and [what runs out outside the app](d
 
 ## The stack
 
-Ruby 4 and Rails 8.1 as a JSON API; Postgres 18; Solid Queue for background jobs; Action Mailbox for inbound email; RSpec. Docker Compose and Caddy on the servers; GitHub Actions for CI and deploys. The Vue app is Vue 3, Pinia and TypeScript, built with Vite and tested with Vitest. [Record 0008](docs/decisions/0008-backend-and-database.md) covers the backend's versions and why.
+Ruby 4 and Rails 8.1 as a JSON API; Postgres 18; Solid Queue for background jobs; Action Mailbox for inbound email; RSpec. Docker Compose and Caddy on the servers; GitHub Actions for CI and deploys. The Vue app is Vue 3, Pinia and TypeScript, built with Vite and tested with Vitest. [Record 0008](docs/decisions/0008-backend-and-database.md) covers the backend's versions and why, and [How this would run on AWS](docs/aws.md) maps each piece onto AWS.
 
 ## Running the API locally
 
