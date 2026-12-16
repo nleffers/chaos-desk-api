@@ -1,6 +1,6 @@
 # 0004: Domains and origins
 
-Status: accepted, Nov 26, 2026; updated Nov 27, Nov 30, Dec 1, Dec 2, Dec 3 (three times) and Dec 4.
+Status: accepted, Nov 26, 2026; updated Nov 27, Nov 30, Dec 1, Dec 2, Dec 3 (three times), Dec 4 and Dec 16.
 
 ## Context
 
@@ -19,7 +19,7 @@ Status: accepted, Nov 26, 2026; updated Nov 27, Nov 30, Dec 1, Dec 2, Dec 3 (thr
 
 ## Decision
 
-- The domain is nleffers.dev (about $12 a year, the project's only cost): a personal domain rather than a product one, so ChaosDesk and every later project live on its subdomains, and a resume carries one address. nleffers.dev itself will be a portfolio site, with a page per project at a path (nleffers.dev/chaosdesk, for example) linking out to the app on its own subdomain. The apps are never served under those paths (decided Dec 2): each keeps its own host, so the browser's origin boundary keeps projects apart. The .dev ending requires HTTPS in every browser, which costs nothing here.
+- The domain is nleffers.dev (about $12 a year, the project's only cost): a personal domain rather than a product one, so ChaosDesk and every later project live on its subdomains, and a resume carries one address. nleffers.dev itself is a portfolio site, live since Dec 16 (below): one page listing the projects, each linking out to its app or repo. The apps are never served under paths of nleffers.dev (decided Dec 2): each keeps its own host, so the browser's origin boundary keeps projects apart. The .dev ending requires HTTPS in every browser, which costs nothing here.
 - Names are flat, one level, with a chaosdesk- prefix: chaosdesk-app., chaosdesk-api., chaosdesk-in., chaosdesk-mail. and later chaosdesk-portal.; staging adds staging- in front (staging-chaosdesk-app. and so on). Elsewhere in these records and the plan, app., api., in., mail., portal. and their staging- forms are shorthand for these names.
 - app. serves the Vue app, api. serves Rails; the React customer portal later adds portal..
 - Never serve the app from a host's default URL. On Cloudflare that means workers_dev = false, at least for the production Worker.
@@ -53,7 +53,7 @@ Confirmed in api#7 (Dec 2):
 - Each Worker custom domain gets its own Advanced Certificate. staging-chaosdesk-app.'s comes from Google Trust Services, issued Dec 1. A note here on Dec 1 said it used the zone's Universal SSL wildcard instead; that was wrong. The wildcard (`*.nleffers.dev`, Let's Encrypt) serves the other proxied names.
 - Cloudflare adds CAA records of its own because Universal SSL is on, and they don't show in the dashboard. On Dec 2, `dig` showed `issue` and `issuewild` records for comodoca.com, `digicert.com; cansignhttpexchanges=yes`, letsencrypt.org, `pki.goog; cansignhttpexchanges=yes` and ssl.com, merged with the four above. Once any `issuewild` record exists, only those records govern wildcard names, so sectigo.com can't issue a wildcard. Cloudflare adds nothing for Advanced Certificates, and says its list can change, so the four are listed by hand.
 - Caddy issues the API's certificates (api. is DNS-only): Let's Encrypt, then ZeroSSL (CAA name sectigo.com) only if an email address is set in its config, per `DefaultIssuers` in Caddy v2.11.9. sectigo.com stays on the list so that setting an email later can't break renewals.
-- Anything new on nleffers.dev, such as the portfolio or a later project, falls under these records too. Before it gets its first certificate, check which CA its host uses and add an `issue` record if that CA isn't listed; otherwise the certificate is refused.
+- Anything new on nleffers.dev, such as the portfolio (checked Dec 16, below) or a later project, falls under these records too. Before it gets its first certificate, check which CA its host uses and add an `issue` record if that CA isn't listed; otherwise the certificate is refused.
 - A missing entry fails slowly for a name that already has a certificate: it keeps working until renewal, then breaks about 60 days later. Inbound mail names need no certificate, since they carry only MX records.
 
 Confirmed in api#51 (Dec 3):
@@ -82,6 +82,12 @@ Confirmed in api#56 (Dec 4):
 
 - **A ticket an agent opens** (`POST /tickets`) emails its first message to the customer, like a reply: the same From and Reply-To, with the ticket's new reply token, and its own Message-ID. It keeps its own subject (no `Re:`) and has no In-Reply-To or References, since there's nothing earlier to thread under. It's `RepliesMailer#new_ticket`, with the same text and HTML as a reply.
 - **A customer's answer sets the ticket back to open** (Week 2 decision I).
+
+Confirmed Dec 16, with the portfolio site (its own repo, nleffers/nleffers.dev, outside this project):
+
+- **The apex serves the portfolio.** It's a Workers custom domain, like the Vue app's, so Cloudflare added the apex's proxied A and AAAA records. The apex's Email Routing MX and SPF records are unchanged. Its certificate is from Google Trust Services, which the CAA records allow; the first one served was the Dec 2 certificate that also covers chaosdesk-app..
+- **`www.nleffers.dev` redirects to the apex:** a proxied AAAA record pointing at the placeholder `100::`, and a redirect rule from Cloudflare's "Redirect from WWW to root" template, keeping the path and query string.
+- **Always Use HTTPS is on for the zone** (Nick). Cloudflare now answers a plain-HTTP request on every proxied name with a 301 to HTTPS. Before, the apex and the Vue app's names (chaosdesk-app. and staging-chaosdesk-app.) served their pages over plain HTTP, and `www` over HTTP failed with a 522, since the template only matches HTTPS. Checked with `curl` after the change: HTTP on all four names returns a 301 to HTTPS, and the Vue app still serves `config.json`. DNS-only names such as api. aren't proxied, so the setting doesn't reach them.
 
 ## Proposed details
 
